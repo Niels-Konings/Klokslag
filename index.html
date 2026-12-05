@@ -102,8 +102,12 @@ html.tv #clock{transition:transform 3s ease}
 .hbtn{min-height:44px;min-width:44px;padding:0 12px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:#eceef4;transition:background .15s,transform .1s}
 .hbtn:active{transform:scale(.96)}
 @media (hover:hover){.hbtn:hover{background:rgba(255,255,255,.16)}}
-#badge{position:fixed;top:calc(14px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);padding:6px 12px;border-radius:999px;background:var(--accent-fill);color:#fff;font-weight:800;font-size:13px;letter-spacing:.04em;display:none;z-index:21;max-width:calc(100% - 32px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#badge.show{display:block}
+#badge{position:fixed;top:calc(14px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);min-height:36px;padding:0 14px;border-radius:999px;background:var(--accent-fill);color:#fff;font-weight:700;font-size:14px;display:none;align-items:center;z-index:21;max-width:calc(100% - 32px);box-shadow:0 8px 20px -10px rgba(0,0,0,.7)}
+#badge.show{display:flex}
+#badge span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#badge button{flex:none;width:44px;height:44px;margin:-4px -12px -4px 2px;display:grid;place-items:center;border-radius:999px;color:#fff}
+#badge button:active{background:rgba(255,255,255,.18)}
+html.tv #badge button{display:none}
 
 /* Startscherm (nodig zodat de browser geluid toestaat) */
 #start{position:fixed;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.55);z-index:30}
@@ -111,6 +115,7 @@ html.tv #clock{transition:transform 3s ease}
 .startcard{background:var(--surface);color:var(--text);border-radius:20px;padding:22px;max-width:420px;width:calc(100% - 32px);box-shadow:var(--shadow);text-align:center}
 .startcard h1{margin:0 0 6px;font-size:26px}
 .startcard p{margin:0 0 8px;color:var(--dim);line-height:1.5}
+.startcard .intro{color:var(--text);margin-bottom:12px}
 [hidden]{display:none!important}
 
 /* Uit het sjabloon */
@@ -127,6 +132,13 @@ html.tv #clock{transition:transform 3s ease}
 .scrim.show{opacity:1}
 .sheet{position:fixed;left:0;right:0;bottom:0;max-width:720px;margin:0 auto;max-height:calc(100% - 12px - env(safe-area-inset-top,0px));overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent;background:var(--surface);color:var(--text);border-radius:20px 20px 0 0;padding:18px 16px 0;transform:translateY(100%);transition:transform .25s ease}
 .sheet.show{transform:none}
+/* Instellingen: altijd even hoog, dan springt de sheet niet bij een andere tab of een lege zoekopdracht */
+.sheet.tall{height:calc(100% - 12px - env(safe-area-inset-top,0px));display:flex;flex-direction:column}
+.sheet.tall>div:not(.actions){flex:1 0 auto}
+/* De tabs plakken tegen de bovenrand, zonder strook waar de lijst nog doorheen schuift */
+.sheet.tall{padding-top:0}
+.sheet.tall>h3{padding-top:18px;margin-bottom:4px}
+.sheet.tall .tabs{padding-top:10px}
 .sheet h3{margin:0 0 10px;font-size:18px;overflow-wrap:anywhere}
 .actions{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:16px}
 /* Knoppen onderaan blijven altijd in beeld, ook in een lange lijst */
@@ -146,11 +158,20 @@ html.tv #clock{transition:transform 3s ease}
 .srow .btn{flex:0 0 auto}
 .slotno{font-variant-numeric:tabular-nums;font-weight:800;font-size:18px;width:62px;flex:0 0 auto}
 .srow select{flex:1;min-width:0;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--surface2);padding:6px 10px}
-.count{font-size:12px;color:var(--accent);font-weight:700}
+.count{font-size:12px;color:var(--dim);font-weight:600}
+.srow.next .slotno,.count.nx{color:var(--accent)}
+.count.nx{font-weight:800}
+/* Groepen in Algemeen */
+.sec{margin:26px 0 2px;font-size:14px;font-weight:800;color:var(--accent)}
+.sec:first-child{margin-top:6px}
+.srow:has(+ .sec),.field:has(+ .sec){border-bottom:0}
 .diag{font:12px/1.45 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--surface2);border-radius:12px;padding:10px;max-height:40vh;overflow:auto}
 .toast{position:fixed;left:50%;bottom:calc(var(--hudh,60px) + 16px + env(safe-area-inset-bottom,0px));transform:translate(-50%,20px);opacity:0;pointer-events:none;transition:.2s;background:var(--text);color:var(--bg);padding:12px 16px;border-radius:12px;display:flex;gap:12px;align-items:center;width:max-content;max-width:calc(100% - 32px);z-index:90}
 .toast.show{opacity:1;pointer-events:auto;transform:translate(-50%,0)}
 .toast button{min-height:44px;font-weight:800;color:var(--bg);text-decoration:underline}
+/* Staat er een sheet open, dan bovenin: dan zit de melding de knoppen onderin niet in de weg */
+.toast.top{bottom:auto;top:calc(14px + env(safe-area-inset-top,0px));transform:translate(-50%,-20px)}
+.toast.top.show{transform:translate(-50%,0)}
 .update{position:fixed;left:16px;right:16px;top:calc(12px + env(safe-area-inset-top,0px));max-width:608px;margin:0 auto;display:none;align-items:center;gap:12px;background:var(--accent-fill);color:var(--accent-text);padding:8px 8px 8px 14px;border-radius:14px;z-index:80}
 .update.show{display:flex}
 .update span{flex:1}
@@ -176,6 +197,10 @@ html.tv #clock{transition:transform 3s ease}
 .nu.show{opacity:1}
 .nu.hit{background:var(--accent-fill)}
 .tap{width:100%;min-height:64px;margin:12px 0 4px;font-size:18px}
+.steps{margin:0 0 12px;padding-left:20px;color:var(--dim);line-height:1.5}
+.steps li{margin:2px 0}
+.flash{animation:flash .8s ease-out}
+@keyframes flash{from{color:var(--accent)}}
 .sheet.wide{max-width:1180px}
 .tunegrid{display:grid;grid-template-columns:minmax(0,1fr);gap:4px 22px}
 @media (min-width:960px){.tunegrid{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:start}.tunegrid>div:last-child>.tap:first-child{margin-top:0}}
@@ -187,6 +212,7 @@ html.tv #clock{transition:transform 3s ease}
 .row2{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .row2 input[type=text],.row2 input[type=time]{flex:1;min-width:160px;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--surface2);padding:6px 10px}
 input[type=range]{width:100%;height:44px;margin:0}
+input:disabled,select:disabled{opacity:.45}
 /* Smalle schermen: brede bediening onder het label in plaats van ernaast */
 @media (max-width:600px){
   .srow.stack{flex-wrap:wrap}
@@ -219,9 +245,9 @@ input[type=range]{width:100%;height:44px;margin:0}
 </div>
 <div id="badge" role="status"></div>
 <div id="hud" class="bar">
-  <div id="next" aria-live="polite"><div class="hl"><span id="hlab"></span><span id="htime"></span><span id="hst"></span></div><div id="htitle"></div><div id="hsub"><span id="hartist"></span><span id="pre"></span></div></div>
+  <div id="next" aria-live="polite"><div class="hl"><span id="hlab"></span><span id="htime"></span><span id="hst"></span></div><div id="htitle"></div><div id="hsub"><span id="hartist"></span></div></div>
   <div id="hudbtns">
-  <button class="hbtn" id="btnTestNext" type="button">Test volgende</button>
+  <button class="hbtn" id="btnTestNext" type="button" title="Speel het volgende nummer nu af">Test volgende</button>
   <button class="hbtn" id="btnCast" type="button" aria-label="Casten naar je tv" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M3 12a8 8 0 0 1 8 8M3 16a4 4 0 0 1 4 4M3 20h.01"/></svg></button>
   <button class="hbtn" id="btnSettings" type="button" aria-label="Instellingen"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
   <button class="hbtn" id="btnFull" type="button" aria-label="Volledig scherm"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
@@ -230,6 +256,7 @@ input[type=range]{width:100%;height:44px;margin:0}
 <div id="start">
   <div class="startcard">
     <h1>Klokslag</h1>
+    <p class="intro">Noemt een nummer een tijd, dan speelt de klok precies op die tijd dat stukje, met de clip in het midden.</p>
     <p id="startText">Klik op Start, dan mag de klok geluid maken.</p>
     <div class="actions">
       <button class="btn" id="btnStart" type="button">Start</button>
@@ -246,7 +273,7 @@ input[type=range]{width:100%;height:44px;margin:0}
 /* Vast per app. APP_VERSION gaat bij elke oplevering omhoog, samen met sw.js. */
 const APP_ID = 'klokslag';
 const APP_NAME = 'Klokslag';
-const APP_VERSION = '0.8.0';
+const APP_VERSION = '0.9.0';
 const BASE = '/Klokslag/';
 /* Tv-weergave: dezelfde app, maar dan als klok op de Chromecast. De telefoon zet hem daar neer via DashCast,
    een openbare Cast-app die een website toont, of via een eigen Cast-app als die is ingesteld. */
@@ -418,6 +445,7 @@ function openSheet(title, body, actions, onClose, cls) {
   const sheet = h('div', { class: 'sheet' + (cls ? ' ' + cls : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: '-1', style: 'z-index:' + (z + 1) },
     h('h3', {}, title), body, (actions && actions.length) ? h('div', { class: 'actions' }, actions) : h('div', { class: 'sheetend' }));
   document.body.append(scrim, sheet);
+  if ($('#toast').classList.contains('show')) $('#toast').classList.add('top');   // een melding van daarvoor gaat mee naar boven
   requestAnimationFrame(() => { scrim.classList.add('show'); sheet.classList.add('show'); safe(() => sheet.focus({ preventScroll: true })); });
   scrim.addEventListener('click', closeLayer);
   openLayer(() => {
@@ -445,6 +473,7 @@ function toast(msg, undo) {
   const t = $('#toast');
   t.replaceChildren(h('span', {}, msg));
   if (undo) t.append(h('button', { type: 'button', onclick: () => { t.classList.remove('show'); undo(); } }, 'Ongedaan maken'));
+  t.classList.toggle('top', LAYERS.length > 0);
   t.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('show'), undo ? 5000 : 3200);
@@ -479,10 +508,14 @@ function importData() {
     const f = input.files && input.files[0];
     if (!f) return;
     try {
-      const data = normalize(JSON.parse(await f.text()));
+      const raw = JSON.parse(await f.text());
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !(raw.settings || raw.choices || raw.moments)) { toast('Dit is geen back-up van Klokslag'); return; }
+      const data = normalize(raw);
       if (!(await confirmSheet('Back-up terugzetten? Dit vervangt alle keuzes en afstellingen.', 'Terugzetten', true))) return;
       try { localStorage.setItem(LS_KEY + '.voor-terugzetten', JSON.stringify(DB)); } catch (e) { /* geen ruimte */ }
+      data.settings.tvMode = DB.settings.tvMode;   // of de klok op de tv staat hoort bij dit apparaat, niet bij de back-up
       DB = data; save(); applyTheme(); invalidate(); resetPlan();
+      if (SETTINGS_REDRAW) SETTINGS_REDRAW();
       toast('Back-up teruggezet'); diag('Back-up teruggezet uit ' + f.name);
     } catch (e) { diag('Terugzetten mislukt: ' + e.message); toast('Dit bestand kan ik niet lezen'); }
   });
@@ -574,11 +607,15 @@ function slotAt(slot, base) {
   const d = new Date(base); d.setHours(hh, mm, 0, 0);
   return d.getTime();
 }
-/* Het eerstvolgende moment dat dit tijdstip valt en nog niet voorbij is. */
-function nextOcc(slot, now, afterMs) {
-  let T = slotAt(slot, now);
-  if (T + afterMs < now) { const d = new Date(T); d.setDate(d.getDate() + 1); T = d.getTime(); }
-  return T;
+/* Het eerstvolgende moment dat dit tijdstip valt en (met afterMs erbij) nog niet voorbij is.
+   Een tijd die door de zomertijd niet bestaat, zoals 02:22 op de dag dat de klok vooruit gaat, slaat die dag over. */
+function nextOcc(slot, now, afterMs = 0) {
+  const [hh, mm] = slot.split(':').map(Number), b = new Date(now);
+  for (let i = 0; i < 3; i++) {
+    const d = new Date(b.getFullYear(), b.getMonth(), b.getDate() + i, hh, mm, 0, 0);
+    if (d.getHours() === hh && d.getMinutes() === mm && d.getTime() + afterMs > now) return d.getTime();
+  }
+  return slotAt(slot, now) + 86400000;
 }
 
 /* ---------- Virtuele klok: bij testen en bij Klok verzetten loopt hij voor of achter ---------- */
@@ -626,6 +663,7 @@ function drawHands() {
 /* ---------- YouTube-spelers ---------- */
 const POOL = [];
 let YT_READY = false;
+let YT_FAILED = false;
 let UNLOCKED = false;
 const PV = { autoplay: 0, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, modestbranding: 1, playsinline: 1, rel: 0, cc_load_policy: 0 };
 /* Ondertiteling uit. cc_load_policy 0 zet hem alleen niet extra aan: staat hij aan in je YouTube- of telefooninstellingen,
@@ -641,9 +679,12 @@ function loadYT() {
   window.onYouTubeIframeAPIReady = () => { if (prev) safe(prev); klokYTReady(); };
   const s = document.createElement('script');
   s.src = 'https://www.youtube.com/iframe_api';
-  s.onerror = () => { diag('YouTube kon niet laden'); toast('YouTube is niet bereikbaar, de klok loopt wel'); };
+  s.onerror = () => { YT_FAILED = true; s.remove(); diag('YouTube kon niet laden'); toast('YouTube is niet bereikbaar, de klok loopt wel'); };
   document.head.append(s);
 }
+/* Geen internet bij het opstarten: zodra het er weer is, YouTube alsnog laden. */
+addEventListener('online', () => { if (!YT_READY && YT_FAILED) { YT_FAILED = false; diag('Weer online, YouTube opnieuw laden'); loadYT(); } });
+const ytWait = () => toast(YT_FAILED ? 'YouTube is niet bereikbaar. Check je internetverbinding.' : 'YouTube laadt nog, probeer het zo opnieuw');
 function klokYTReady() {
   if (YT_READY) return;
   YT_READY = true;
@@ -732,9 +773,7 @@ function upcoming(now, n) {
   const list = [];
   for (const slot of slots().keys()) {
     if (!chosen(slot)) continue;
-    let T = slotAt(slot, now);
-    if (T <= now) { const d = new Date(T); d.setDate(d.getDate() + 1); T = d.getTime(); }
-    list.push({ slot, T });
+    list.push({ slot, T: nextOcc(slot, now) });
   }
   return list.sort((a, b) => a.T - b.T).slice(0, n);
 }
@@ -861,6 +900,7 @@ function drive(ev, now) {
       return;
     }
     case 'ready': {
+      if (!ev.test && now > ev.T) { failEv(ev, 'te laat, het tijdwoord is al voorbij'); return; }
       const t0 = ev.pr - DB.settings.startLeadMs;
       if (!ev.timer && t0 - now < 800) ev.timer = setTimeout(() => startPreroll(ev), Math.max(0, t0 - nowMs()));
       return;
@@ -888,7 +928,7 @@ function drive(ev, now) {
       const fo = fades()[1];
       if (now >= ev.end - fo || Date.now() - ev.startedReal > (ev.pre + ev.post + 5) * 1000) {
         ev.state = 'ending';
-        ramp(ev.p, DB.settings.volume, 0, Math.max(200, Math.min(fo, ev.end - now) - 100));
+        ramp(ev.p, clipVol(), 0, Math.max(200, Math.min(fo, ev.end - now) - 100));
         drive(ev, now);
       }
       return;
@@ -904,6 +944,7 @@ function drive(ev, now) {
 /* Stil starten, ruim voor het fragment. Te laat? Dan springt hij naar waar hij nu moet zijn. */
 function startPreroll(ev) {
   if (ev.state !== 'ready') return;
+  if (!ev.test && nowMs() > ev.T) { failEv(ev, 'te laat, het tijdwoord is al voorbij'); return; }
   const p = ev.p;
   ev.timer = null;
   p.played = true; p.cs = 'playing';
@@ -916,6 +957,13 @@ function startPreroll(ev) {
   ev.state = 'preroll'; ev.pchecks = 0; ev.pcheckAt = 0;
   if (late > 0.3) diag('Voorspelen ' + ev.slot + ' begon ' + fmtN(late, 1) + ' s te laat, ingehaald');
 }
+/* Stil zolang je een moment afstelt, anders hoor je twee nummers door elkaar. Een clip die al speelt fadet uit en daarna weer in. */
+let QUIET = 0;
+const clipVol = () => QUIET ? 0 : DB.settings.volume;
+function quiet(d) {
+  QUIET = Math.max(0, QUIET + d);
+  for (const ev of EVENTS.values()) if (ev.p && ev.state === 'playing') ramp(ev.p, num(safe(() => ev.p.yt.getVolume()), 0), clipVol(), 500);
+}
 let SPIN_T = null;
 function hideClip() {
   $('#vidwrap').classList.remove('show');
@@ -926,12 +974,13 @@ function hideClip() {
 /* De clip groeit vanuit het midden en draait als een plaat. */
 function reveal(ev) {
   if (ev.state !== 'preroll') return;
+  if (!ev.test && nowMs() > ev.T) { failEv(ev, 'te laat, het tijdwoord is al voorbij'); return; }
   const p = ev.p;
   ev.timer = null;
   showPlayer(p);
   noCaptions(p.yt);
   safe(() => { p.yt.setVolume(0); if (UNLOCKED) p.yt.unMute(); if (pstate(p) !== 1) p.yt.playVideo(); });
-  ramp(p, 0, DB.settings.volume, fades()[0]);
+  ramp(p, 0, clipVol(), fades()[0]);
   clearTimeout(SPIN_T);
   $('#vidwrap').classList.add('show', 'spin');
   $('#hands').classList.add(DB.settings.handsOnVideo ? 'onvideo' : 'hide');
@@ -1002,27 +1051,34 @@ function resetPlan() {
 /* ---------- Testen: laden, de klok vlak voor het tijdstip zetten en afspelen ---------- */
 function runTest(key, slot) {
   if (!TV && DB.settings.tvMode) { tvCommand({ klokslag: 'test', key, slot }); return; }   // test op de tv
-  if (!YT_READY) { toast('YouTube is nog niet geladen'); return; }
+  if (!YT_READY) { ytWait(); return; }
   if (TEST) endTest();
   hardReset();
   TEST_PREV = CLOCK_SET ? OFFSET : 0;
   OFFSET = 0;
-  const ev = newEvent('test@' + slot, slot, key, slotAt(slot, Date.now() + TZ_FIX));
+  const day = new Date(Date.now() + TZ_FIX); day.setHours(0, 0, 0, 0);
+  const ev = newEvent('test@' + slot, slot, key, nextOcc(slot, day.getTime(), 1));   // vandaag, of morgen als de tijd vandaag niet bestaat
   ev.test = true;
   TEST = ev; EVENTS.set(ev.id, ev);
-  badge('TEST ' + slot + ': laden');
+  badge('Test ' + slot + ': laden…', stopTest, 'Test stoppen');
   diag('Test ' + slot + ': ' + songName(MOMENTS.get(key).song));
 }
 function armTest(ev) {
   ev.armed = true;
   OFFSET = (ev.pr - 800) - Date.now() - TZ_FIX;
   lastSec = -1;
-  badge('TEST ' + ev.slot);
+  badge('Test ' + ev.slot + ': ' + songName(MOMENTS.get(ev.key).song), stopTest, 'Test stoppen');
 }
 function endTest() {
   TEST = null;
   OFFSET = TEST_PREV; TEST_PREV = 0; lastSec = -1;
-  badge(CLOCK_SET ? 'Klok verzet' : '');
+  clockBadge();
+}
+/* Het kruisje in de melding: alles stil en terug naar de echte (of verzette) tijd. */
+function stopTest() {
+  if (!TEST) return;
+  hardReset(); endTest();
+  diag('Test gestopt'); toast('Test gestopt');
 }
 function testNext() {
   if (!TV && DB.settings.tvMode) { tvCommand({ klokslag: 'testNext' }); return; }
@@ -1030,18 +1086,35 @@ function testNext() {
   if (n) runTest(n.key, n.slot); else toast('Er staat geen nummer gepland');
 }
 let CLOCK_SET = false;
-function badge(text) { const b = $('#badge'); b.textContent = text; b.classList.toggle('show', !!text); }
+/* Melding bovenin tijdens een test of als de klok verzet staat, met een kruisje om te stoppen. */
+function badge(text, onX, xLabel) {
+  const b = $('#badge'), sig = text + '|' + (onX ? onX.name : '');
+  if (b.dataset.sig === sig) return;   // niet elke seconde opnieuw opbouwen, anders mist een tik op het kruisje
+  b.dataset.sig = sig;
+  b.replaceChildren();
+  if (text) {
+    b.append(h('span', {}, text));
+    if (onX) {
+      const x = h('button', { type: 'button', 'aria-label': xLabel || 'Stoppen', onclick: onX });
+      x.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+      b.append(x);
+    }
+  }
+  b.classList.toggle('show', !!text);
+}
+function clockBadge() { badge(CLOCK_SET ? 'Klok verzet, echt is het ' + fmtTime(Date.now()) : '', CLOCK_SET ? realTime : null, 'Terug naar de echte tijd'); }
+function realTime() { hardReset(); OFFSET = 0; CLOCK_SET = false; lastSec = -1; clockBadge(); toast('Echte tijd'); }
 
 /* ---------- Video's controleren: speelt elk nummer kort zonder geluid af ---------- */
 let CHECK = null;
 async function runVideoCheck(onProgress) {
-  if (!YT_READY) { toast('YouTube is nog niet geladen'); return; }
+  if (!YT_READY) { ytWait(); return; }
   if (CHECK) return;
   const p = POOL.find(q => q.ready && !q.ev);
   if (!p) { toast('Even wachten, er speelt een fragment'); return; }
   p.ev = { id: 'check', state: 'check' };
   p.key = null; p.cs = 'idle';
-  CHECK = { done: 0, ok: 0, diff: 0, bad: 0, total: SONGS.length, stop: false };
+  CHECK = { done: 0, ok: 0, diff: 0, bad: 0, total: SONGS.length, stop: false, ui: onProgress };   // ui: de voortgang in Algemeen
   diag('Video-controle gestart');
   for (const s of SONGS) {
     if (CHECK.stop) break;
@@ -1056,14 +1129,14 @@ async function runVideoCheck(onProgress) {
     else if (Math.abs(res.dur - s.albumDur) > 3) CHECK.diff++;
     else CHECK.ok++;
     saveSoon();
-    if (onProgress) onProgress(CHECK);
+    if (CHECK.ui) CHECK.ui(CHECK);
   }
   const c = CHECK;
   p.ev = null; release(p); p.key = null; p.cs = 'idle';
   CHECK = null; save(); invalidate(); resetPlan();
   diag('Video-controle klaar: ' + c.ok + ' goed, ' + c.diff + ' andere lengte, ' + c.bad + ' niet afspeelbaar');
   toast('Klaar: ' + c.ok + ' goed, ' + c.diff + ' andere lengte, ' + c.bad + ' niet afspeelbaar');
-  if (onProgress) onProgress(Object.assign({ finished: true }, c));
+  if (c.ui) c.ui(Object.assign({ finished: true }, c));
 }
 function checkOne(p, vid) {
   return new Promise(resolve => {
@@ -1094,17 +1167,16 @@ function status(key) {
   if (c.err) return ['bad', 'Video werkt niet (' + c.err + ')'];
   if (e.cal) return ['good', 'Afgesteld'];
   if (e.est) return ['warn', 'Live-opname, nog afstellen'];
-  if (c.checked && c.dur && Math.abs(c.dur - e.song.albumDur) <= 3) return ['', 'Geschat, lengte klopt'];
-  if (c.checked && c.dur) return ['warn', 'Afstellen nodig'];
-  return ['', 'Geschat'];
+  if (c.checked && c.dur && Math.abs(c.dur - e.song.albumDur) <= 3) return ['', 'Tijd geschat, lengte klopt'];
+  if (c.checked && c.dur) return ['warn', 'Andere lengte, nog afstellen'];
+  return ['', 'Tijd geschat'];
 }
 function nextSlot(now) {
   let best = null;
   for (const slot of slots().keys()) {
     const key = chosen(slot);
     if (!key) continue;
-    let T = slotAt(slot, now);
-    if (T <= now) { const d = new Date(T); d.setDate(d.getDate() + 1); T = d.getTime(); }
+    const T = nextOcc(slot, now);
     if (!best || T < best.T) best = { slot, key, T };
   }
   return best;
@@ -1122,7 +1194,7 @@ function updateHud() {
     if (src) { time = src.slot; title = src.title; artist = src.artist; }
     if (!CAST.session) { st = 'niet verbonden'; cls = 'busy'; } else if (CAST.ready) { st = 'verbonden'; cls = 'ok'; } else { st = 'starten'; cls = 'busy'; }
     setTxt('#hlab', lab); setTxt('#htime', time); setTxt('#htitle', title); setTxt('#hartist', artist);
-    setTxt('#hst', st); $('#hst').className = cls; setTxt('#pre', '');
+    setTxt('#hst', st); $('#hst').className = cls;
     return;
   }
   if (playing) { const s = MOMENTS.get(playing.key).song; lab = 'Nu'; time = playing.slot; title = s.title; artist = s.artist; }
@@ -1133,9 +1205,14 @@ function updateHud() {
   }
   setTxt('#hlab', lab); setTxt('#htime', time); setTxt('#htitle', title); setTxt('#hartist', artist);
   setTxt('#hst', st); $('#hst').className = cls;
+  const ps = document.getElementById('preStat');   // staat Algemeen open, dan daar de stand van het voorladen
+  if (ps) ps.textContent = preStatText();
+  if (!TEST) clockBadge();
+}
+function preStatText() {
+  if (!TV && DB.settings.tvMode) return 'De klok staat op de tv. Die laadt zelf de komende 2 tijden, je telefoon laadt niets.';
   const ready = WANT.filter(k => cacheState(k) === 'ready').length;
-  setTxt('#pre', WANT.length && !playing ? (artist ? ' · ' : '') + ready + '/' + WANT.length + ' voorgeladen' : '');
-  if (CLOCK_SET && !TEST) badge('Klok verzet, echt is het ' + fmtTime(Date.now()));
+  return 'Hoeveel komende tijden altijd klaarstaan.' + (WANT.length ? ' Nu ' + ready + ' van ' + WANT.length + ' nummers klaar.' : '');
 }
 /* Liggend: info en knoppen in het zwart naast de klok. Te smal daarvoor: knoppen onder elkaar. Staand: onder de klok. */
 function layoutHud() {
@@ -1155,21 +1232,29 @@ function layoutHud() {
 }
 
 /* ---------- Instellingen ---------- */
+let SETTINGS_REDRAW = null;   // zolang Instellingen open staat, bijvoorbeeld na een teruggezette back-up
 function openSettings(tab = 'tijden') {
   const tabs = h('div', { class: 'seg tabs' });
   const pane = h('div', {});
+  const toTop = () => {   // Tijden begint bij de eerstvolgende tijd, de andere tabs bovenaan
+    const sh = tabs.closest('.sheet'), r = tab === 'tijden' && pane.querySelector('.srow.next');
+    if (sh) sh.scrollTop = r ? Math.max(0, r.offsetTop - sh.clientHeight / 3) : 0;
+  };
   const draw = t => {
     tab = t;
     tabs.replaceChildren(...[['tijden', 'Tijden'], ['nummers', 'Nummers'], ['algemeen', 'Algemeen']].map(([v, l]) =>
-      h('button', { class: 'btn' + (v === tab ? ' primary' : ''), type: 'button', 'aria-pressed': String(v === tab), onclick: () => { draw(v); const sh = tabs.closest('.sheet'); if (sh) sh.scrollTop = 0; } }, l)));
+      h('button', { class: 'btn' + (v === tab ? ' primary' : ''), type: 'button', 'aria-pressed': String(v === tab), onclick: () => { draw(v); toTop(); } }, l)));
     pane.replaceChildren(t === 'tijden' ? paneTimes() : t === 'nummers' ? paneSongs() : paneGeneral());
   };
   draw(tab);
-  openSheet('Instellingen', h('div', {}, tabs, pane), [h('button', { class: 'btn primary', type: 'button', onclick: closeLayer }, 'Klaar')]);
+  openSheet('Instellingen', h('div', {}, tabs, pane), [h('button', { class: 'btn primary', type: 'button', onclick: closeLayer }, 'Klaar')], () => { SETTINGS_REDRAW = null; }, 'tall');
+  toTop();
+  SETTINGS_REDRAW = () => { const sh = tabs.closest('.sheet'), y = sh ? sh.scrollTop : 0; draw(tab); if (sh) sh.scrollTop = y; };
 }
 function testFromSheet(key, slot) { closeLayer(); setTimeout(() => runTest(key, slot), 300); }
 function paneTimes() {
   const box = h('div', {}, h('p', { class: 'small dim' }, 'Per tijdstip één nummer. Staan er meer nummers op een tijd, kies hier welke je wilt horen.'));
+  const nx = nextSlot(nowMs());
   for (const [slot, opts] of slots()) {
     const sel = h('select', { 'aria-label': 'Nummer om ' + slot, onchange: () => { DB.choices[slot] = sel.value; save(); resetPlan(); } });
     const cur = DB.choices[slot] === 'geen' ? 'geen' : chosen(slot);
@@ -1178,8 +1263,9 @@ function paneTimes() {
       sel.append(h('option', { value: key, selected: key === cur }, songName(e.song) + (e.song.moments.length > 1 ? ' (' + e.m.label + ')' : '')));
     }
     sel.append(h('option', { value: 'geen', selected: cur === 'geen' }, 'Geen nummer'));
-    box.append(h('div', { class: 'srow' },
-      h('div', { class: 'slotno' }, slot, opts.length > 1 ? h('div', { class: 'count' }, opts.length + ' nummers') : null),
+    const isNext = !!nx && nx.slot === slot;
+    box.append(h('div', { class: 'srow' + (isNext ? ' next' : '') },
+      h('div', { class: 'slotno' }, slot, isNext ? h('div', { class: 'count nx' }, 'volgende') : null, opts.length > 1 ? h('div', { class: 'count' }, opts.length + ' nummers') : null),
       sel,
       h('button', { class: 'btn sm', type: 'button', onclick: () => { const k = sel.value === 'geen' ? opts[0] : sel.value; testFromSheet(k, slot); } }, 'Test')));
   }
@@ -1196,22 +1282,23 @@ function paneSongs() {
     filt.textContent = 'Alleen nog afstellen (' + SONGS.filter(needs).length + ')';
     const songs = SONGS.slice().sort((a, b) => a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title))
       .filter(s => (!q || songName(s).toLowerCase().includes(q)) && (!only || needs(s)));
-    list.replaceChildren(...songs.map(songCard));
+    list.replaceChildren(...songs.map(s => songCard(s, draw)));
     if (!songs.length) list.append(h('p', { class: 'dim' }, 'Niets gevonden.'));
   };
   search.addEventListener('input', draw);
   draw();
-  return h('div', {}, search, h('div', { class: 'row2', style: 'margin-top:8px' }, filt), list);
+  return h('div', {}, h('p', { class: 'small dim', style: 'margin:0 0 10px;line-height:1.5' }, 'Valt het tijdwoord niet precies op de tijd, tik dan op Afstellen. Tijd geschat betekent: nog niet zelf afgesteld.'), search, h('div', { class: 'row2', style: 'margin-top:8px' }, filt), list);
 }
-function songCard(s) {
+function songCard(s, refresh) {
   const so = DB.songs[s.id] || {};
   const card = h('div', { class: 'song' + (so.off ? ' off' : '') });
-  const vidInfo = so.checked ? (so.vid ? 'Video ' + fmtDur(so.dur) + ', album ' + fmtDur(s.albumDur) : 'Geen werkende video') : 'Album ' + fmtDur(s.albumDur);
+  const again = refresh || (() => card.replaceWith(songCard(s)));   // na een wijziging de lijst en de teller bijwerken
+  const vidInfo = so.checked ? (so.vid ? 'video ' + fmtDur(so.dur) + ', albumversie ' + fmtDur(s.albumDur) : 'geen werkende video') : 'albumversie ' + fmtDur(s.albumDur);
   card.append(h('div', { class: 'head' },
     h('div', { class: 't' }, songName(s), h('small', {}, s.year + ', ' + vidInfo)),
     h('button', { class: 'btn sm', type: 'button', onclick: () => {
       DB.songs[s.id] = Object.assign(DB.songs[s.id] || {}, { off: !so.off }); save(); invalidate(); resetPlan();
-      card.replaceWith(songCard(s));
+      again();
     } }, so.off ? 'Aanzetten' : 'Uitzetten')));
   for (const m of s.moments) {
     const key = s.id + ':' + m.id;
@@ -1221,23 +1308,31 @@ function songCard(s) {
       h('div', { class: 't' }, h('span', { class: 'chip' }, e.times.length ? e.times.join(' en ') : 'uit'), ' ', m.label, h('div', {}, h('span', { class: 'chip ' + cls }, txt))),
       h('div', { class: 'acts' },
         h('button', { class: 'btn sm', type: 'button', disabled: !e.times.length, onclick: () => testFromSheet(key, e.times[0]) }, 'Test'),
-        h('button', { class: 'btn sm', type: 'button', onclick: () => openTune(key) }, 'Afstellen'))));
+        h('button', { class: 'btn sm', type: 'button', onclick: () => openTune(key, again) }, 'Afstellen'))));
   }
   return card;
 }
 function paneGeneral() {
   const st = DB.settings;
-  const row = (title, sub, control, cls) => h('div', { class: 'srow' + (cls ? ' ' + cls : '') }, h('div', { class: 't' }, title, sub ? h('small', {}, sub) : null), control);
-  const vol = h('input', { type: 'range', min: 0, max: 100, step: 5, value: st.volume, 'aria-label': 'Volume', oninput: () => { st.volume = Number(vol.value); volTxt.textContent = st.volume + '%'; saveSoon(); } });
+  const row = (title, sub, control, cls) => h('div', { class: 'srow' + (cls ? ' ' + cls : '') }, h('div', { class: 't' }, title, sub == null ? null : sub instanceof Node ? sub : h('small', {}, sub)), control);
+  const sec = t => h('h4', { class: 'sec' }, t);
+  const casting = !TV && st.tvMode;
+  const vol = h('input', { type: 'range', min: 0, max: 100, step: 5, value: st.volume, 'aria-label': 'Volume', oninput: () => {
+    st.volume = Number(vol.value); volTxt.textContent = st.volume + '%'; saveSoon();
+    if (!QUIET) for (const ev of EVENTS.values()) if (ev.state === 'playing' && ev.p && !ev.p.rampT) safe(() => ev.p.yt.setVolume(st.volume));   // een clip die speelt hoor je meteen
+  } });
   const volTxt = h('span', { class: 'dim' }, st.volume + '%');
   const leadTxt = h('span', { class: 'dim' }, st.startLeadMs + ' ms');
   const lead = d => { st.startLeadMs = Math.max(0, Math.min(1000, st.startLeadMs + d)); leadTxt.textContent = st.startLeadMs + ' ms'; saveSoon(); };
   const zoomTxt = h('span', { class: 'dim' }, fmtN(st.videoZoom, 2) + 'x');
   const zoom = d => { st.videoZoom = Math.round(Math.max(1, Math.min(2, st.videoZoom + d)) * 100) / 100; zoomTxt.textContent = fmtN(st.videoZoom, 2) + 'x'; applyTheme(); saveSoon(); };
-  const hands = h('button', { class: 'btn sm', type: 'button', 'aria-pressed': String(!!st.handsOnVideo), onclick: () => { st.handsOnVideo = !st.handsOnVideo; hands.textContent = st.handsOnVideo ? 'Aan' : 'Uit'; hands.setAttribute('aria-pressed', String(st.handsOnVideo)); save(); } }, st.handsOnVideo ? 'Aan' : 'Uit');
+  const hands = h('button', { class: 'btn sm', type: 'button', 'aria-pressed': String(!!st.handsOnVideo), onclick: () => {
+    st.handsOnVideo = !st.handsOnVideo; hands.textContent = st.handsOnVideo ? 'Aan' : 'Uit'; hands.setAttribute('aria-pressed', String(st.handsOnVideo)); save();
+    if ($('#vidwrap').classList.contains('show')) { $('#hands').classList.toggle('onvideo', st.handsOnVideo); $('#hands').classList.toggle('hide', !st.handsOnVideo); }
+  } }, st.handsOnVideo ? 'Aan' : 'Uit');
   const preTxt = h('span', { class: 'dim' }, String(st.preloadSlots));
   const preSlots = d => { st.preloadSlots = Math.max(1, Math.min(5, st.preloadSlots + d)); preTxt.textContent = String(st.preloadSlots); save(); };
-  const preAll = h('button', { class: 'btn sm', type: 'button', onclick: () => { st.preloadAll = !st.preloadAll; preAll.textContent = st.preloadAll ? 'Aan' : 'Uit'; save(); } }, st.preloadAll ? 'Aan' : 'Uit');
+  const preAll = h('button', { class: 'btn sm', type: 'button', 'aria-pressed': String(!!st.preloadAll), onclick: () => { st.preloadAll = !st.preloadAll; preAll.textContent = st.preloadAll ? 'Aan' : 'Uit'; preAll.setAttribute('aria-pressed', String(st.preloadAll)); save(); } }, st.preloadAll ? 'Aan' : 'Uit');
   const spinSel = h('select', { 'aria-label': 'Draaisnelheid', onchange: () => { st.spinSec = Number(spinSel.value); applyTheme(); save(); } },
     [[24, 'Heel rustig, 24 s per rondje'], [12, 'Rustig, 12 s per rondje'], [6, 'Sneller, 6 s per rondje'], [0, 'Niet draaien']]
       .map(([v, l]) => h('option', { value: v, selected: st.spinSec === v }, l)));
@@ -1247,18 +1342,20 @@ function paneGeneral() {
   const fadeSel = h('select', { 'aria-label': 'Fade-in en fade-out', onchange: () => { st.fade = fadeSel.value; save(); } },
     [['kort', 'Kort, 0,6 en 1 s'], ['rustig', 'Rustig, 1,5 en 2,5 s'], ['heelrustig', 'Heel rustig, 3 en 4 s']]
       .map(([v, l]) => h('option', { value: v, selected: st.fade === v }, l)));
-  const lpBtn = h('button', { class: 'btn sm', type: 'button', onclick: () => { st.lpLook = !st.lpLook; lpBtn.textContent = st.lpLook ? 'Aan' : 'Uit'; applyTheme(); save(); } }, st.lpLook ? 'Aan' : 'Uit');
-  const timeIn = h('input', { type: 'time', step: 1, 'aria-label': 'Tijd' });
+  const lpBtn = h('button', { class: 'btn sm', type: 'button', 'aria-pressed': String(!!st.lpLook), onclick: () => { st.lpLook = !st.lpLook; lpBtn.textContent = st.lpLook ? 'Aan' : 'Uit'; lpBtn.setAttribute('aria-pressed', String(st.lpLook)); applyTheme(); save(); } }, st.lpLook ? 'Aan' : 'Uit');
+  const timeIn = h('input', { type: 'time', step: 1, 'aria-label': 'Tijd', disabled: casting });
   timeIn.value = fmtTimeS(nowMs());
   const prog = h('small', {}, (() => { const n = Object.values(DB.songs).filter(x => x.checked).length; return n ? n + ' van ' + SONGS.length + ' gecontroleerd' : 'Speelt elke video kort af zonder geluid, duurt een paar minuten'; })());
+  const showCheck = c => {
+    prog.textContent = c.finished ? 'Klaar: ' + c.ok + ' goed, ' + c.diff + ' andere lengte, ' + c.bad + ' niet afspeelbaar' : c.done + ' van ' + c.total + ': ' + c.ok + ' goed, ' + c.diff + ' andere lengte, ' + c.bad + ' niet afspeelbaar';
+    if (c.finished) checkBtn.textContent = 'Opnieuw';
+  };
   const checkBtn = h('button', { class: 'btn sm', type: 'button', onclick: () => {
-    if (CHECK) { CHECK.stop = true; checkBtn.textContent = 'Stoppen...'; return; }
-    checkBtn.textContent = 'Stop';
-    runVideoCheck(c => {
-      prog.textContent = c.finished ? 'Klaar: ' + c.ok + ' goed, ' + c.diff + ' andere lengte, ' + c.bad + ' niet afspeelbaar' : c.done + ' van ' + c.total + ': ' + c.ok + ' goed, ' + c.diff + ' andere lengte, ' + c.bad + ' niet afspeelbaar';
-      if (c.finished) checkBtn.textContent = 'Opnieuw';
-    });
-  } }, CHECK ? 'Stop' : 'Controleren');
+    if (CHECK) { CHECK.stop = true; checkBtn.textContent = 'Stoppen…'; return; }
+    runVideoCheck(showCheck);
+    if (CHECK) checkBtn.textContent = 'Stop';   // alleen als hij echt begon
+  } }, CHECK ? (CHECK.stop ? 'Stoppen…' : 'Stop') : 'Controleren');
+  if (CHECK) { CHECK.ui = showCheck; showCheck(CHECK); }   // loopt de controle nog, dan hier weer de voortgang
   const themes = [['system', 'Systeem'], ['light', 'Licht'], ['dark', 'Donker']];
   const seg = h('div', { class: 'seg' });
   const drawSeg = () => seg.replaceChildren(...themes.map(([v, l]) => h('button', {
@@ -1267,34 +1364,41 @@ function paneGeneral() {
   }, l)));
   drawSeg();
   const castBtn = h('button', { class: 'btn sm', type: 'button', onclick: () => { closeLayer(); setTimeout(onCastButton, 300); } }, CAST.session || st.tvMode ? 'Opties' : 'Verbinden');
+  const realBtn = h('button', { class: 'btn sm', type: 'button', disabled: casting || !CLOCK_SET, onclick: () => { realTime(); realBtn.disabled = true; } }, 'Echte tijd');
+  const setClock = () => {
+    const [hh, mm, ss] = (timeIn.value || '').split(':').map(Number);
+    if (!isFinite(hh) || !isFinite(mm)) { toast('Kies eerst een tijd'); return; }
+    const d = new Date(); d.setHours(hh, mm, ss || 0, 0);
+    hardReset(); OFFSET = d.getTime() - Date.now(); CLOCK_SET = true; lastSec = -1; clockBadge(); realBtn.disabled = false;
+    diag('Klok verzet naar ' + timeIn.value); toast('Klok staat op ' + fmtTimeS(nowMs()));
+  };
   return h('div', {},
+    sec('Tv'),
     row('Tv (Chromecast)', castStatusText(), castBtn),
     row('Cast-app', st.castAppId ? 'Eigen app ' + st.castAppId : 'DashCast, gratis', h('button', { class: 'btn sm', type: 'button', onclick: openCastAppSheet }, 'Wijzigen')),
+    sec('Geluid en beeld'),
     h('div', { class: 'field' }, h('div', { class: 'lbl' }, 'Volume ', volTxt), vol),
-    row('Video\'s controleren', prog, checkBtn),
-    row('Klok verzetten', 'Om een tijdstip na te spelen met voorladen en al', h('div', { class: 'row2' }, timeIn,
-      h('button', { class: 'btn sm', type: 'button', onclick: () => {
-        const [hh, mm, ss] = (timeIn.value || '').split(':').map(Number);
-        if (!isFinite(hh) || !isFinite(mm)) { toast('Kies eerst een tijd'); return; }
-        const d = new Date(); d.setHours(hh, mm, ss || 0, 0);
-        hardReset(); OFFSET = d.getTime() - Date.now(); CLOCK_SET = true; lastSec = -1;
-        diag('Klok verzet naar ' + timeIn.value); toast('Klok staat op ' + fmtTimeS(nowMs()));
-      } }, 'Zet'),
-      h('button', { class: 'btn sm', type: 'button', onclick: () => { hardReset(); OFFSET = 0; CLOCK_SET = false; lastSec = -1; badge(''); toast('Echte tijd'); } }, 'Echte tijd')), 'stack'),
-    row('Wijzers over de clip', null, hands),
     row('Lengte van het fragment', 'De extra tijd zit voor en na het tijdwoord', lenSel, 'stack'),
     row('Fade-in en fade-out', 'Hoe geleidelijk de muziek begint en stopt', fadeSel, 'stack'),
+    row('Wijzers over de clip', null, hands),
     row('Clip draait als een plaat', null, spinSel, 'stack'),
     row('Plaat-look', 'Rand, groeven en glans over de clip', lpBtn),
-    row('Voorladen', 'Hoeveel komende tijden altijd klaarstaan', h('div', { class: 'row2' },
-      h('button', { class: 'btn sm', type: 'button', onclick: () => preSlots(-1) }, '-'), preTxt,
-      h('button', { class: 'btn sm', type: 'button', onclick: () => preSlots(1) }, '+'))),
+    row('Video inzoomen', 'Verbergt randen van YouTube', h('div', { class: 'row2' }, h('button', { class: 'btn sm', type: 'button', 'aria-label': 'Minder inzoomen', onclick: () => zoom(-0.05) }, '-'), zoomTxt, h('button', { class: 'btn sm', type: 'button', 'aria-label': 'Meer inzoomen', onclick: () => zoom(0.05) }, '+'))),
+    sec('Testen'),
+    row('Klok verzetten', casting ? 'Kan niet zolang de klok op de tv staat' : 'Om een tijdstip na te spelen met voorladen en al', h('div', { class: 'row2' }, timeIn,
+      h('button', { class: 'btn sm', type: 'button', disabled: casting, onclick: setClock }, 'Zet'), realBtn), 'stack'),
+    row('Video\'s controleren', prog, checkBtn),
+    sec('Voorladen en timing'),
+    row('Komende tijden', h('small', { id: 'preStat' }, preStatText()), h('div', { class: 'row2' },
+      h('button', { class: 'btn sm', type: 'button', 'aria-label': 'Minder tijden voorladen', onclick: () => preSlots(-1) }, '-'), preTxt,
+      h('button', { class: 'btn sm', type: 'button', 'aria-label': 'Meer tijden voorladen', onclick: () => preSlots(1) }, '+'))),
     row('Alle opties voorladen', 'Ook de andere nummers op die tijden', preAll),
     row('Start iets eerder', 'Vangt de vertraging van YouTube op', h('div', { class: 'row2' }, h('button', { class: 'btn sm', type: 'button', onclick: () => lead(-50) }, '-50'), leadTxt, h('button', { class: 'btn sm', type: 'button', onclick: () => lead(50) }, '+50'))),
-    row('Video inzoomen', 'Verbergt randen van YouTube', h('div', { class: 'row2' }, h('button', { class: 'btn sm', type: 'button', onclick: () => zoom(-0.05) }, '-'), zoomTxt, h('button', { class: 'btn sm', type: 'button', onclick: () => zoom(0.05) }, '+'))),
-    row('Kopieer voor Claude', 'Je keuzes en afstellingen, om in de app te zetten', h('button', { class: 'btn sm', type: 'button', onclick: copyForClaude }, 'Kopiëren')),
+    sec('Gegevens'),
     row('Back-up maken', 'Alles in één bestand', h('button', { class: 'btn sm', type: 'button', onclick: exportData }, 'Opslaan')),
     row('Back-up terugzetten', 'Uit een eerder bestand', h('button', { class: 'btn sm', type: 'button', onclick: importData }, 'Kiezen')),
+    row('Kopieer voor Claude', 'Je keuzes en afstellingen, om in de app te zetten', h('button', { class: 'btn sm', type: 'button', onclick: copyForClaude }, 'Kopiëren')),
+    sec('App'),
     h('div', { class: 'field' }, h('div', { class: 'lbl' }, 'Thema van deze schermen'), seg),
     row('Diagnose', DIAG.length + ' meldingen', h('button', { class: 'btn sm', type: 'button', onclick: openDiag }, 'Bekijken')),
     row('Versie', null, h('span', { class: 'dim' }, APP_VERSION))
@@ -1312,7 +1416,7 @@ function openDiag() {
   const tvd = CAST.tv && Array.isArray(CAST.tv.diag) ? '\n\nTv (' + CAST.device + ', versie ' + CAST.tv.version + '):\n' + CAST.tv.diag.slice().reverse().join('\n') : '';
   const text = info.join('\n') + '\n\n' + (DIAG.length ? DIAG.slice().reverse().join('\n') : 'Nog geen meldingen.') + tvd;
   openSheet('Diagnose', h('div', { class: 'diag' }, text), [
-    h('button', { class: 'btn', type: 'button', onclick: forceUpdate }, 'Nieuwste versie forceren'),
+    h('button', { class: 'btn', type: 'button', onclick: forceUpdate }, 'Bijwerken'),
     h('button', { class: 'btn', type: 'button', onclick: () => copyText(text) }, 'Kopiëren'),
     h('button', { class: 'btn primary', type: 'button', onclick: closeLayer }, 'Klaar')
   ]);
@@ -1320,8 +1424,8 @@ function openDiag() {
 
 /* ---------- Afstellen: het moment tikken, begin en einde verschuiven, dagdeel en video kiezen ---------- */
 const parseVid = s => { const m = String(s || '').trim().match(/(?:v=|youtu\.be\/|embed\/|shorts\/|live\/)([\w-]{11})/) || String(s || '').trim().match(/^([\w-]{11})$/); return m ? m[1] : null; };
-function openTune(key) {
-  if (!YT_READY) { toast('YouTube is nog niet geladen'); return; }
+function openTune(key, onDone) {
+  if (!YT_READY) { ytWait(); return; }
   const e = eff(key), s = e.song;
   const st = { at: e.at, pre: e.pre, post: e.post, times: e.times.slice(), vid: e.videos[0], vids: e.videos.slice() };
   let cp = null, loop = null, stopAt = null, tv = 0, tp = 0, fadeOutAt = null;
@@ -1333,7 +1437,7 @@ function openTune(key) {
   };
   const nu = h('div', { class: 'nu' });
   const box = h('div', { class: 'tunevid' }, h('div', { id: 'tuneyt' }), nu);
-  const vinfo = h('p', { class: 'small dim' }, 'Video laden...');
+  const vinfo = h('p', { class: 'small dim' }, 'Video laden…');
   const atTxt = h('span', {}), preTxt = h('span', {}), postTxt = h('span', {});
   const timesBox = h('div', { class: 'times' });
   const render = () => {
@@ -1347,7 +1451,7 @@ function openTune(key) {
   };
   const nudge = (field, d) => { st[field] = r2(Math.max(field === 'post' ? 0.5 : 0, st[field] + d)); render(); };
   const play = from => { clearInterval(cpp.rampT); fadeOutAt = null; safe(() => { cp.seekTo(Math.max(0, from), true); cp.unMute(); cp.setVolume(DB.settings.volume); cp.playVideo(); }); };
-  const tap = () => { st.at = r2(Math.max(0, ctime() - 0.08)); render(); toast('Moment op ' + fmtSec(st.at)); };
+  const tap = () => { st.at = r2(Math.max(0, ctime() - 0.08)); render(); atTxt.classList.remove('flash'); void atTxt.offsetWidth; atTxt.classList.add('flash'); };   // de tijd licht even op: de tik is binnen
   const preview = () => {   // zoals de klok hem speelt: met de extra seconden en de fades
     const [xa, xb] = ext(), [fi, fo] = fades();
     play(st.at - st.pre - xa);
@@ -1357,7 +1461,7 @@ function openTune(key) {
   const loadVid = id => {
     st.vid = id;
     const t = timing(key, id); st.at = t.at; st.pre = t.pre; st.post = t.post; render();   // elke versie heeft zijn eigen moment
-    vinfo.textContent = 'Video laden...'; safe(() => cp.cueVideoById({ videoId: id, startSeconds: Math.max(0, st.at - 12) }));
+    vinfo.textContent = 'Video laden…'; safe(() => cp.cueVideoById({ videoId: id, startSeconds: Math.max(0, st.at - 12) }));
   };
   const linkIn = h('input', { type: 'text', placeholder: 'Plak een YouTube-link', 'aria-label': 'YouTube-link' });
   const onKeyUp = ev => { if (ev.code === 'Space' && !(ev.target && ev.target.tagName === 'INPUT')) ev.preventDefault(); };
@@ -1369,13 +1473,16 @@ function openTune(key) {
   };
   const left = h('div', {},
     h('p', { class: 'small dim', style: 'margin-top:0' }, '"' + e.m.label + '" op ' + (e.times.join(' en ') || 'geen tijd')),
+    h('ol', { class: 'steps small' },
+      h('li', {}, 'Speel af vanaf 12 s ervoor.'),
+      h('li', {}, TOUCH ? 'Tik op de grote knop zodra de tijd gezongen wordt. Met -0,1 en +0,1 schuif je hem daarna bij.' : 'Druk op de spatiebalk zodra de tijd gezongen wordt. Met de pijltjes links en rechts schuif je hem 0,1 s.'),
+      h('li', {}, 'Speel het fragment om te horen of het klopt, en tik op Opslaan.')),
     box, vinfo,
     h('div', { class: 'row2' },
       h('button', { class: 'btn sm', type: 'button', onclick: () => play(st.at - 12) }, 'Speel vanaf 12 s ervoor'),
       h('button', { class: 'btn sm', type: 'button', onclick: () => play(st.at - 30) }, '30 s ervoor'),
       h('button', { class: 'btn sm', type: 'button', onclick: () => play(0) }, 'Vanaf het begin'),
-      h('button', { class: 'btn sm', type: 'button', onclick: () => safe(() => cp.pauseVideo()) }, 'Pauze')),
-    h('p', { class: 'small dim' }, TOUCH ? 'Tip: tik mee als het tijdwoord begint. Met -0,1 en +0,1 schuif je het moment daarna nog bij.' : 'Tip: tik mee als het tijdwoord begint. Met de pijltjes links en rechts schuif je het moment 0,1 s.'));
+      h('button', { class: 'btn sm', type: 'button', onclick: () => safe(() => cp.pauseVideo()) }, 'Pauze')));
   const right = h('div', {},
     h('button', { class: 'btn primary tap', type: 'button', onclick: tap }, TOUCH ? 'Tik hier als de tijd gezongen wordt' : 'Tik nu (spatiebalk) als de tijd gezongen wordt'),
     h('div', { class: 'nudge' }, h('div', { class: 'v' }, atTxt),
@@ -1401,21 +1508,25 @@ function openTune(key) {
   const body = h('div', { class: 'tunegrid' }, left, right);
   render();
   openSheet(songName(s), body, [
-    h('button', { class: 'btn', type: 'button', onclick: async () => {
+    DB.moments[key] ? h('button', { class: 'btn', type: 'button', onclick: async () => {   // alleen als er iets terug te zetten is
       if (!(await confirmSheet('Terug naar de schatting? Je afstelling van dit moment gaat weg.', 'Terugzetten', true))) return;
       delete DB.moments[key]; save(); invalidate(); resetPlan(); closeLayer(); toast('Terug naar de schatting');
-    } }, 'Schatting'),
+      if (onDone) onDone();
+    } }, 'Terugzetten') : null,
     h('button', { class: 'btn', type: 'button', onclick: closeLayer }, 'Annuleren'),
     h('button', { class: 'btn primary', type: 'button', onclick: () => {
       DB.moments[key] = { at: st.at, pre: st.pre, post: st.post, times: st.times, cal: true, vid: st.vid };
       if (st.vid !== s.videos[0] || (DB.songs[s.id] || {}).video) DB.songs[s.id] = Object.assign(DB.songs[s.id] || {}, { video: st.vid });
       save(); invalidate(); resetPlan(); closeLayer(); toast('Opgeslagen');
       diag('Afgesteld ' + key + ': ' + fmtSec(st.at) + ', -' + st.pre + '/+' + st.post + ', ' + st.times.join(','));
+      if (onDone) onDone();
     } }, 'Opslaan')
   ], () => {
     clearInterval(loop); clearInterval(cpp.rampT); document.removeEventListener('keydown', onKey, true); document.removeEventListener('keyup', onKeyUp, true);
     safe(() => cp.destroy());
+    quiet(-1);
   }, 'wide');
+  quiet(1);
   document.addEventListener('keydown', onKey, true);
   document.addEventListener('keyup', onKeyUp, true);
   cp = cpp.yt = new YT.Player('tuneyt', {
@@ -1648,6 +1759,7 @@ function castStarted(session, resumed) {
   if (!DB.settings.tvMode) { DB.settings.tvMode = true; save(); }
   if (TEST) endTest();
   hardReset();
+  if (CLOCK_SET) { OFFSET = 0; CLOCK_SET = false; lastSec = -1; clockBadge(); }   // de tv loopt op de echte tijd, de telefoon dan ook
   for (const p of POOL) if (!p.ev && p.key) { safe(() => p.yt.stopVideo()); p.key = null; p.cs = 'idle'; }   // telefoon laadt niets meer
   CAST.session = session; CAST.ready = false; CAST.tv = null;
   CAST.device = safe(() => session.getCastDevice().friendlyName) || 'je tv';
@@ -1661,6 +1773,10 @@ function castEnded() {
   if (!CAST.session) return;
   CAST.session = null; CAST.ready = false;
   diag('Verbinding met de tv verbroken');
+  if (DB.settings.tvMode) {   // niet zelf gestopt, maar de tv is weg (uit of een andere app): dan speelt de telefoon weer
+    DB.settings.tvMode = false; save();
+    toast('De tv is niet meer verbonden. De klok speelt weer op je telefoon.');
+  }
   drawCast(); updateHud();
 }
 function onCastMessage(ns, raw) {
@@ -1689,8 +1805,12 @@ function tvCommand(msg) {
 }
 function castConnect() {
   if (!CAST.ctx) { toast('Casten kan niet in deze browser. Open Klokslag in Chrome.'); return; }
+  if (CAST.asking) return;   // snel twee keer tikken opent maar één keuzevenster
+  CAST.asking = true;
+  const done = () => { CAST.asking = false; };
   const r = safe(() => CAST.ctx.requestSession());
-  if (r && r.then) r.then(() => {}, err => { if (err && err !== 'cancel') { toast('Verbinden met de tv lukte niet'); diag('Casten: ' + err); } });
+  if (r && r.then) r.then(done, err => { done(); if (err && err !== 'cancel') { toast('Verbinden met de tv lukte niet'); diag('Casten: ' + err); } });
+  else done();
 }
 function stopCasting() {
   DB.settings.tvMode = false; save();
@@ -1850,7 +1970,7 @@ function setupServiceWorker() {
 }
 
 /* Voor de tests */
-window.__klok = { TV, CAST, tvPayload, tvUrl, b64d, timing, EVENTS, POOL, get WANT() { return WANT; }, cacheState, get OFFSET() { return OFFSET; }, eff, slots, chosen, runTest, openTune, openSettings, nextSlot, status, get DB() { return DB; } };
+window.__klok = { TV, CAST, tvPayload, tvUrl, b64d, timing, nextOcc, stopTest, get QUIET() { return QUIET; }, EVENTS, POOL, get WANT() { return WANT; }, cacheState, get OFFSET() { return OFFSET; }, eff, slots, chosen, runTest, openTune, openSettings, nextSlot, status, get DB() { return DB; } };
 init();
 </script>
 </body>
