@@ -46,8 +46,8 @@ input,select{font:inherit;color:inherit}
 #hands .halo{stroke:#fff;stroke-linecap:round;opacity:0;transition:opacity .5s}
 #hands.onvideo .halo{opacity:.9}
 #hands.hide{opacity:0;transition:opacity .5s}
-#vidwrap{position:absolute;left:50%;top:50%;width:var(--vr);height:var(--vr);transform:translate(-50%,-50%) scale(0);border-radius:50%;overflow:hidden;clip-path:circle(50% at 50% 50%);background:#000;opacity:0;transition:transform .95s cubic-bezier(.55,0,.75,.15),opacity .15s linear .85s;will-change:transform}
-#vidwrap.show{transform:translate(-50%,-50%) scale(1);opacity:1;transition:transform 1.1s cubic-bezier(.16,1,.3,1),opacity .15s linear}
+#vidwrap{position:absolute;left:50%;top:50%;width:var(--vr);height:var(--vr);transform:translate(-50%,-50%) scale(0);border-radius:50%;overflow:hidden;clip-path:circle(50% at 50% 50%);background:#000;opacity:0;transition:transform 1.2s cubic-bezier(.55,0,.75,.15),opacity .15s linear 1.1s;will-change:transform}
+#vidwrap.show{transform:translate(-50%,-50%) scale(1);opacity:1;transition:transform 1.3s cubic-bezier(.16,1,.3,1),opacity .15s linear}
 #disc{position:absolute;inset:0}
 #vidwrap.spin #disc{animation:lpspin var(--spin,12s) linear infinite}
 html.nospin #vidwrap.spin #disc{animation:none}
@@ -190,11 +190,11 @@ input[type=range]{width:100%}
 /* Vast per app. APP_VERSION gaat bij elke oplevering omhoog, samen met sw.js. */
 const APP_ID = 'klokslag';
 const APP_NAME = 'Klokslag';
-const APP_VERSION = '0.5.1';
+const APP_VERSION = '0.6.0';
 const BASE = '/Klokslag/';
 const LS_KEY = APP_ID + '.data';
 const DIAG_KEY = APP_ID + '.diag';
-const DATA_VERSION = 3;
+const DATA_VERSION = 4;
 
 /* Hulpjes */
 const $ = sel => document.querySelector(sel);
@@ -244,7 +244,7 @@ const safe = fn => { try { return fn(); } catch (e) { diag('Speler: ' + e.messag
 function defaults() {
   return {
     dataVersion: DATA_VERSION, createdAt: Date.now(), updatedAt: 0,
-    settings: { theme: 'system', volume: 80, startLeadMs: 150, preloadSec: 120, videoZoom: 1.15, handsOnVideo: true, preloadSlots: 3, preloadAll: true, spinSec: 12, lpLook: true },
+    settings: { theme: 'system', volume: 80, startLeadMs: 150, preloadSec: 120, videoZoom: 1.15, handsOnVideo: true, preloadSlots: 3, preloadAll: true, spinSec: 12, lpLook: true, clipLen: 'langer', fade: 'rustig' },
     choices: {}, songs: {}, moments: {}
   };
 }
@@ -260,6 +260,11 @@ function migrate(d) {
     if (typeof d.settings.spinSec !== 'number') d.settings.spinSec = 12;
     if (typeof d.settings.lpLook !== 'boolean') d.settings.lpLook = true;
     d.dataVersion = 3;
+  }
+  if (d.dataVersion < 4) {   // 0.6.0: langere fragmenten en rustiger in- en uitfaden
+    if (!d.settings.clipLen) d.settings.clipLen = 'langer';
+    if (!d.settings.fade) d.settings.fade = 'rustig';
+    d.dataVersion = 4;
   }
   return d;
 }
@@ -596,13 +601,15 @@ function ptime(p) {
   return v;
 }
 function pdur(p) { return num(safe(() => p.yt.getDuration()), 0); }
+/* Volume langzaam veranderen. De curve is kwadratisch: zo klinkt een fade gelijkmatig in plaats van eerst snel en dan vlak. */
 function ramp(p, from, to, ms) {
   clearInterval(p.rampT);
   const t0 = performance.now();
   safe(() => p.yt.setVolume(Math.round(from)));
   p.rampT = setInterval(() => {
-    const k = Math.min(1, (performance.now() - t0) / ms);
-    safe(() => p.yt.setVolume(Math.round(from + (to - from) * k)));
+    const k = Math.min(1, (performance.now() - t0) / Math.max(1, ms));
+    const v = to >= from ? from + (to - from) * k * k : to + (from - to) * (1 - k) * (1 - k);
+    safe(() => p.yt.setVolume(Math.round(v)));
     if (k >= 1) { clearInterval(p.rampT); p.rampT = null; }
   }, 40);
 }
@@ -627,10 +634,17 @@ const MAX_PLAYERS = 20;
 const MAX_LOADING = 2;
 const FAILED = new Map();
 let WANT = [];
+/* Extra seconden voor en na het fragment. Daarin faden we in en uit, zodat het stuk tussen de regelgrenzen
+   op vol volume blijft en er niets hard wordt afgekapt. */
+const CLIP_LEN = { kort: [0, 0], langer: [2, 3], lang: [4, 6] };
+const FADES = { kort: [600, 1000], rustig: [1500, 2500], heelrustig: [3000, 4000] };
+const SHRINK_MS = 1200;
+const ext = () => CLIP_LEN[DB.settings.clipLen] || CLIP_LEN.langer;
+const fades = () => FADES[DB.settings.fade] || FADES.rustig;
 /* De video speelt eerst een paar seconden stil en onzichtbaar. Dan zijn de titel en knoppen van YouTube al weg
    en loopt hij gelijk met de klok als hij verschijnt. */
 const PRE_ROLL = 5;
-const cueOf = (key, vid) => { const t = timing(key, vid); return Math.max(0, t.at - t.pre - PRE_ROLL); };
+const cueOf = (key, vid) => { const t = timing(key, vid); return Math.max(0, t.at - t.pre - ext()[0] - PRE_ROLL); };
 function loadKey(p, key, vi) {
   const e = eff(key);
   p.key = key; p.vi = vi; p.vid = e.videos[vi]; p.clip = cueOf(key, p.vid);
@@ -705,7 +719,6 @@ const cacheState = key => { const p = POOL.find(q => q.key === key && (q.cs === 
 const EVENTS = new Map();
 let TEST = null;
 let TEST_PREV = 0;
-const FADE_OUT = 1000;
 function newEvent(id, slot, key, T) {
   const e = eff(key);
   const ev = { id, slot, key, T, videos: e.videos, vi: 0, state: 'new', p: null, test: false, armed: false, checks: 0, pchecks: 0, pcheckAt: 0, drift: null, timer: null, doneAt: 0 };
@@ -715,10 +728,11 @@ function newEvent(id, slot, key, T) {
 /* Tijden van het fragment voor de video die echt geladen is (een live-versie loopt anders dan het album). */
 function applyVid(ev, vid) {
   const t = timing(ev.key, vid);
-  const clipStart = Math.max(0, t.at - t.pre);
-  ev.vid = vid; ev.at = t.at; ev.clipStart = clipStart; ev.pre = t.at - clipStart; ev.post = t.post;
+  const [xa, xb] = ext();
+  const clipStart = Math.max(0, t.at - t.pre - xa);
+  ev.vid = vid; ev.at = t.at; ev.clipStart = clipStart; ev.pre = t.at - clipStart; ev.post = t.post + xb;
   ev.show = ev.T - (t.at - clipStart) * 1000;
-  ev.end = ev.T + t.post * 1000;
+  ev.end = ev.T + ev.post * 1000;
   ev.cue = Math.max(0, clipStart - PRE_ROLL);         // hier staat de video klaar
   ev.pr = ev.show - (clipStart - ev.cue) * 1000;      // hier begint het stille voorspelen
 }
@@ -730,7 +744,7 @@ function schedulerTick() {
       const key = chosen(slot);
       if (!key) continue;
       const e = eff(key);
-      const T = nextOcc(slot, now, e.post * 1000 + 2000);
+      const T = nextOcc(slot, now, (e.post + ext()[1]) * 1000 + 2000);
       const show = T - Math.min(e.pre, e.at) * 1000;
       if (show - now > lead) continue;
       const id = slot + '@' + T;
@@ -795,15 +809,18 @@ function drive(ev, now) {
     }
     case 'playing': {
       syncCheck(ev, now);
-      if (now >= ev.end - FADE_OUT || Date.now() - ev.startedReal > (ev.pre + ev.post + 5) * 1000) {
+      const fo = fades()[1];
+      if (now >= ev.end - fo || Date.now() - ev.startedReal > (ev.pre + ev.post + 5) * 1000) {
         ev.state = 'ending';
-        ramp(ev.p, DB.settings.volume, 0, FADE_OUT - 100);
-        hideClip();
+        ramp(ev.p, DB.settings.volume, 0, Math.max(200, Math.min(fo, ev.end - now) - 100));
+        drive(ev, now);
       }
       return;
     }
     case 'ending': {
-      if (now >= ev.end + 100 || Date.now() - ev.startedReal > (ev.pre + ev.post + 6) * 1000) finishEv(ev);
+      // geluid fadet al uit; de cirkel krimpt pas in de laatste 1,2 s
+      if (!ev.hidden && (now >= ev.end - SHRINK_MS || Date.now() - ev.startedReal > (ev.pre + ev.post + 5) * 1000)) { ev.hidden = true; hideClip(); }
+      if (now >= ev.end + 150 || Date.now() - ev.startedReal > (ev.pre + ev.post + 6.5) * 1000) finishEv(ev);
       return;
     }
   }
@@ -828,7 +845,7 @@ function hideClip() {
   $('#vidwrap').classList.remove('show');
   $('#hands').classList.remove('onvideo', 'hide');
   clearTimeout(SPIN_T);
-  SPIN_T = setTimeout(() => { if (!$('#vidwrap').classList.contains('show')) $('#vidwrap').classList.remove('spin'); }, 1200);
+  SPIN_T = setTimeout(() => { if (!$('#vidwrap').classList.contains('show')) $('#vidwrap').classList.remove('spin'); }, SHRINK_MS + 200);
 }
 /* De clip groeit vanuit het midden en draait als een plaat. */
 function reveal(ev) {
@@ -838,7 +855,7 @@ function reveal(ev) {
   showPlayer(p);
   noCaptions(p.yt);
   safe(() => { p.yt.setVolume(0); if (UNLOCKED) p.yt.unMute(); if (pstate(p) !== 1) p.yt.playVideo(); });
-  ramp(p, 0, DB.settings.volume, 600);
+  ramp(p, 0, DB.settings.volume, fades()[0]);
   clearTimeout(SPIN_T);
   $('#vidwrap').classList.add('show', 'spin');
   $('#hands').classList.add(DB.settings.handsOnVideo ? 'onvideo' : 'hide');
@@ -861,6 +878,7 @@ function syncCheck(ev, now) {
   }
 }
 function finishEv(ev) {
+  if (!ev.hidden) { ev.hidden = true; hideClip(); }
   release(ev.p);
   ev.state = 'done'; ev.doneAt = Date.now();
   diag('Klaar met ' + ev.slot + (ev.drift != null ? ', verschil ' + fmtN(ev.drift, 2) + ' s' : ''));
@@ -1111,6 +1129,12 @@ function paneGeneral() {
   const spinSel = h('select', { 'aria-label': 'Draaisnelheid', onchange: () => { st.spinSec = Number(spinSel.value); applyTheme(); save(); } },
     [[24, 'Heel rustig, 24 s per rondje'], [12, 'Rustig, 12 s per rondje'], [6, 'Sneller, 6 s per rondje'], [0, 'Niet draaien']]
       .map(([v, l]) => h('option', { value: v, selected: st.spinSec === v }, l)));
+  const lenSel = h('select', { 'aria-label': 'Lengte van het fragment', onchange: () => { st.clipLen = lenSel.value; save(); resetPlan(); } },
+    [['kort', 'Kort, zoals eerst'], ['langer', 'Iets langer, 5 s extra'], ['lang', 'Lang, 10 s extra']]
+      .map(([v, l]) => h('option', { value: v, selected: st.clipLen === v }, l)));
+  const fadeSel = h('select', { 'aria-label': 'Fade-in en fade-out', onchange: () => { st.fade = fadeSel.value; save(); } },
+    [['kort', 'Kort, 0,6 en 1 s'], ['rustig', 'Rustig, 1,5 en 2,5 s'], ['heelrustig', 'Heel rustig, 3 en 4 s']]
+      .map(([v, l]) => h('option', { value: v, selected: st.fade === v }, l)));
   const lpBtn = h('button', { class: 'btn sm', type: 'button', onclick: () => { st.lpLook = !st.lpLook; lpBtn.textContent = st.lpLook ? 'Aan' : 'Uit'; applyTheme(); save(); } }, st.lpLook ? 'Aan' : 'Uit');
   const timeIn = h('input', { type: 'time', step: 1, 'aria-label': 'Tijd' });
   timeIn.value = fmtTimeS(nowMs());
@@ -1143,6 +1167,8 @@ function paneGeneral() {
       } }, 'Zet'),
       h('button', { class: 'btn sm', type: 'button', onclick: () => { hardReset(); OFFSET = 0; CLOCK_SET = false; lastSec = -1; badge(''); toast('Echte tijd'); } }, 'Echte tijd'))),
     row('Wijzers tijdens een clip', null, hands),
+    row('Lengte van het fragment', 'De extra tijd zit voor en na het tijdwoord', lenSel),
+    row('Fade-in en fade-out', 'Hoe geleidelijk de muziek begint en stopt', fadeSel),
     row('Clip draait als een plaat', null, spinSel),
     row('Plaat-look', 'Rand, groeven en glans over de clip', lpBtn),
     row('Voorladen', 'Hoeveel komende tijden altijd klaarstaan', h('div', { class: 'row2' },
@@ -1182,7 +1208,8 @@ function openTune(key) {
   if (!YT_READY) { toast('YouTube is nog niet geladen'); return; }
   const e = eff(key), s = e.song;
   const st = { at: e.at, pre: e.pre, post: e.post, times: e.times.slice(), vid: e.videos[0], vids: e.videos.slice() };
-  let cp = null, loop = null, stopAt = null, tv = 0, tp = 0;
+  let cp = null, loop = null, stopAt = null, tv = 0, tp = 0, fadeOutAt = null;
+  const cpp = { yt: null, rampT: null };   // voor de fades in het voorbeeld
   const ctime = () => {
     const v = num(safe(() => cp.getCurrentTime()), 0), n = performance.now();
     if (v !== tv) { tv = v; tp = n; }
@@ -1203,9 +1230,14 @@ function openTune(key) {
     } }, t)));
   };
   const nudge = (field, d) => { st[field] = r2(Math.max(field === 'post' ? 0.5 : 0, st[field] + d)); render(); };
-  const play = from => { safe(() => { cp.seekTo(Math.max(0, from), true); cp.unMute(); cp.setVolume(DB.settings.volume); cp.playVideo(); }); };
+  const play = from => { clearInterval(cpp.rampT); fadeOutAt = null; safe(() => { cp.seekTo(Math.max(0, from), true); cp.unMute(); cp.setVolume(DB.settings.volume); cp.playVideo(); }); };
   const tap = () => { st.at = r2(Math.max(0, ctime() - 0.08)); render(); toast('Moment op ' + fmtSec(st.at)); };
-  const preview = () => { stopAt = st.at + st.post; play(st.at - st.pre); };
+  const preview = () => {   // zoals de klok hem speelt: met de extra seconden en de fades
+    const [xa, xb] = ext(), [fi, fo] = fades();
+    play(st.at - st.pre - xa);
+    stopAt = st.at + st.post + xb; fadeOutAt = stopAt - fo / 1000;
+    ramp(cpp, 0, DB.settings.volume, fi);
+  };
   const loadVid = id => {
     st.vid = id;
     const t = timing(key, id); st.at = t.at; st.pre = t.pre; st.post = t.post; render();   // elke versie heeft zijn eigen moment
@@ -1241,6 +1273,7 @@ function openTune(key) {
     h('div', { class: 'nudge' }, h('div', { class: 'v' }, postTxt),
       h('button', { class: 'btn sm', type: 'button', onclick: () => nudge('post', -0.5) }, 'Eerder'),
       h('button', { class: 'btn sm', type: 'button', onclick: () => nudge('post', 0.5) }, 'Later')),
+    h('p', { class: 'small dim' }, 'Op de klok komt er ' + fmtN(ext()[0], 0) + ' s voor en ' + fmtN(ext()[1], 0) + ' s na bij om in en uit te faden. Dat stel je in onder Algemeen.'),
     h('button', { class: 'btn tap', type: 'button', onclick: preview }, 'Speel het fragment (met aftellen naar het tijdwoord)'),
     h('div', { class: 'field' }, h('div', { class: 'lbl' }, 'Wanneer speelt dit moment?'), timesBox),
     h('div', { class: 'field', style: 'border-bottom:0' }, h('div', { class: 'lbl' }, 'Video'),
@@ -1264,12 +1297,12 @@ function openTune(key) {
       diag('Afgesteld ' + key + ': ' + fmtSec(st.at) + ', -' + st.pre + '/+' + st.post + ', ' + st.times.join(','));
     } }, 'Opslaan')
   ], () => {
-    clearInterval(loop); document.removeEventListener('keydown', onKey, true); document.removeEventListener('keyup', onKeyUp, true);
+    clearInterval(loop); clearInterval(cpp.rampT); document.removeEventListener('keydown', onKey, true); document.removeEventListener('keyup', onKeyUp, true);
     safe(() => cp.destroy());
   }, 'wide');
   document.addEventListener('keydown', onKey, true);
   document.addEventListener('keyup', onKeyUp, true);
-  cp = new YT.Player('tuneyt', {
+  cp = cpp.yt = new YT.Player('tuneyt', {
     width: '100%', height: '100%', videoId: st.vid,
     playerVars: { controls: 1, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3, origin: location.origin, start: Math.max(0, Math.floor(st.at - 12)) },
     events: {
@@ -1293,7 +1326,8 @@ function openTune(key) {
     const playing = num(safe(() => cp.getPlayerState()), -1) === 1;
     if (playing && left <= 3 && left > -0.7) { nu.classList.add('show'); nu.classList.toggle('hit', left <= 0); nu.textContent = left > 0 ? String(Math.ceil(left)) : 'NU'; }
     else nu.classList.remove('show', 'hit');
-    if (stopAt != null && playing && t >= stopAt) { safe(() => cp.pauseVideo()); stopAt = null; }
+    if (fadeOutAt != null && playing && t >= fadeOutAt) { ramp(cpp, DB.settings.volume, 0, Math.max(200, (stopAt - t) * 1000)); fadeOutAt = null; }
+    if (stopAt != null && playing && t >= stopAt) { clearInterval(cpp.rampT); safe(() => cp.pauseVideo()); stopAt = null; }
   }, 50);
 }
 
