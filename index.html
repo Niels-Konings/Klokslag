@@ -91,6 +91,14 @@ body.idle #hud>*{pointer-events:none}
 #htitle{font-size:15px;font-weight:650;color:#f4f5f8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #hsub{font-size:13px;color:#9aa1ae;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 #hudbtns{display:flex;gap:10px;flex:none}
+#btnCast.on{background:var(--accent-fill);border-color:transparent;color:#fff}
+#btnCast.busy svg{animation:castpulse 1.2s ease-in-out infinite}
+@keyframes castpulse{50%{opacity:.35}}
+/* Tv-weergave op de Chromecast: alleen de klok, geen knoppen */
+html.tv #hudbtns,html.tv #update{display:none!important}
+html.tv,html.tv body{cursor:none}
+html.tv #clock{transition:transform 3s ease}
+#ring{position:absolute;left:-100%;top:-100%;width:300%;height:300%;pointer-events:none;display:block}
 .hbtn{min-height:44px;min-width:44px;padding:0 12px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:#eceef4;transition:background .15s,transform .1s}
 .hbtn:active{transform:scale(.96)}
 @media (hover:hover){.hbtn:hover{background:rgba(255,255,255,.16)}}
@@ -214,6 +222,7 @@ input[type=range]{width:100%;height:44px;margin:0}
   <div id="next" aria-live="polite"><div class="hl"><span id="hlab"></span><span id="htime"></span><span id="hst"></span></div><div id="htitle"></div><div id="hsub"><span id="hartist"></span><span id="pre"></span></div></div>
   <div id="hudbtns">
   <button class="hbtn" id="btnTestNext" type="button">Test volgende</button>
+  <button class="hbtn" id="btnCast" type="button" aria-label="Casten naar je tv" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M3 12a8 8 0 0 1 8 8M3 16a4 4 0 0 1 4 4M3 20h.01"/></svg></button>
   <button class="hbtn" id="btnSettings" type="button" aria-label="Instellingen"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
   <button class="hbtn" id="btnFull" type="button" aria-label="Volledig scherm"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
   </div>
@@ -237,11 +246,18 @@ input[type=range]{width:100%;height:44px;margin:0}
 /* Vast per app. APP_VERSION gaat bij elke oplevering omhoog, samen met sw.js. */
 const APP_ID = 'klokslag';
 const APP_NAME = 'Klokslag';
-const APP_VERSION = '0.7.0';
+const APP_VERSION = '0.8.0';
 const BASE = '/Klokslag/';
-const LS_KEY = APP_ID + '.data';
-const DIAG_KEY = APP_ID + '.diag';
-const DATA_VERSION = 4;
+/* Tv-weergave: dezelfde app, maar dan als klok op de Chromecast. De telefoon zet hem daar neer via DashCast,
+   een openbare Cast-app die een website toont, of via een eigen Cast-app als die is ingesteld. */
+const TV = /[?&]tv=1(?:&|$)/.test(location.search);
+const IS_CAST = /CrKey/.test(navigator.userAgent);
+const LS_KEY = APP_ID + (TV ? '.tv' : '.data');
+const DIAG_KEY = APP_ID + (TV ? '.tvdiag' : '.diag');
+const DATA_VERSION = 5;
+const DASH_APP = '84912283';
+const DASH_NS = 'urn:x-cast:com.madmod.dashcast';
+const OWN_NS = 'urn:x-cast:nl.klokslag';
 
 /* Hulpjes */
 const $ = sel => document.querySelector(sel);
@@ -294,7 +310,7 @@ const safe = fn => { try { return fn(); } catch (e) { diag('Speler: ' + e.messag
 function defaults() {
   return {
     dataVersion: DATA_VERSION, createdAt: Date.now(), updatedAt: 0,
-    settings: { theme: 'system', volume: 80, startLeadMs: 150, preloadSec: 120, videoZoom: 1.15, handsOnVideo: true, preloadSlots: 3, preloadAll: true, spinSec: 12, lpLook: true, clipLen: 'langer', fade: 'rustig' },
+    settings: { theme: 'system', volume: 80, startLeadMs: 150, preloadSec: 120, videoZoom: 1.15, handsOnVideo: true, preloadSlots: 3, preloadAll: true, spinSec: 12, lpLook: true, clipLen: 'langer', fade: 'rustig', castAppId: '', tvMode: false },
     choices: {}, songs: {}, moments: {}
   };
 }
@@ -315,6 +331,11 @@ function migrate(d) {
     if (!d.settings.clipLen) d.settings.clipLen = 'langer';
     if (!d.settings.fade) d.settings.fade = 'rustig';
     d.dataVersion = 4;
+  }
+  if (d.dataVersion < 5) {   // 0.8.0: casten naar de tv
+    if (typeof d.settings.castAppId !== 'string') d.settings.castAppId = '';
+    if (typeof d.settings.tvMode !== 'boolean') d.settings.tvMode = false;
+    d.dataVersion = 5;
   }
   return d;
 }
@@ -342,6 +363,7 @@ function save() {
   DB.updatedAt = Date.now();
   try { localStorage.setItem(LS_KEY, JSON.stringify(DB)); }
   catch (e) { diag('Opslaan mislukt: ' + e.message); toast('Opslaan lukt niet. Maak een back-up.'); }
+  if (!TV && CAST.session && DB.settings.tvMode) syncTvSoon();   // de tv krijgt elke wijziging mee
 }
 function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(save, 400); }
 async function persist() {
@@ -561,7 +583,8 @@ function nextOcc(slot, now, afterMs) {
 
 /* ---------- Virtuele klok: bij testen en bij Klok verzetten loopt hij voor of achter ---------- */
 let OFFSET = 0;
-const nowMs = () => Date.now() + OFFSET;
+let TZ_FIX = 0;   // alleen op de tv: verschil met de tijdzone van de telefoon
+const nowMs = () => Date.now() + OFFSET + TZ_FIX;
 
 /* ---------- De wijzerplaat ---------- */
 function buildFace() {
@@ -682,7 +705,7 @@ function isContent(p, from) {
 }
 
 /* ---------- Voorladen: de komende tijden staan altijd klaar, met alle opties ---------- */
-const MAX_PLAYERS = 20;
+const MAX_PLAYERS = TV ? 3 : 20;   // de Chromecast heeft weinig geheugen
 const MAX_LOADING = 2;
 const FAILED = new Map();
 let WANT = [];
@@ -716,10 +739,11 @@ function upcoming(now, n) {
   return list.sort((a, b) => a.T - b.T).slice(0, n);
 }
 function computeWant(now) {
-  const st = DB.settings, up = upcoming(now, st.preloadSlots), out = [];
+  if (!TV && DB.settings.tvMode) return [];   // de klok staat op de tv, de telefoon laadt niets
+  const st = DB.settings, up = upcoming(now, TV ? 2 : st.preloadSlots), out = [];
   const add = k => { if (k && !out.includes(k) && !(FAILED.get(k) > Date.now() - 600000)) out.push(k); };
   for (const u of up) add(chosen(u.slot));
-  if (st.preloadAll) for (const u of up) for (const k of slots().get(u.slot) || []) add(k);
+  if (st.preloadAll && !TV) for (const u of up) for (const k of slots().get(u.slot) || []) add(k);
   return out.slice(0, MAX_PLAYERS);
 }
 function freePlayer(wantSet) {
@@ -790,7 +814,7 @@ function applyVid(ev, vid) {
 }
 function schedulerTick() {
   const now = nowMs();
-  if (!TEST) {
+  if (!TEST && !(DB.settings.tvMode && !TV)) {
     const lead = DB.settings.preloadSec * 1000;
     for (const slot of slots().keys()) {
       const key = chosen(slot);
@@ -912,6 +936,10 @@ function reveal(ev) {
   $('#vidwrap').classList.add('show', 'spin');
   $('#hands').classList.add(DB.settings.handsOnVideo ? 'onvideo' : 'hide');
   ev.state = 'playing'; ev.startedAt = nowMs(); ev.startedReal = Date.now(); ev.checks = 0;
+  if (TV) {   // op de tv even titel en artiest laten zien, in het zwart naast de klok
+    updateHud(); poke(); sendTvStatus();
+    setTimeout(() => { if (safe(() => p.yt.isMuted())) diag('Let op: de tv speelt zonder geluid'); }, 2500);
+  }
   diag('Start ' + ev.slot + ': ' + songName(MOMENTS.get(ev.key).song) + (UNLOCKED ? '' : ' (zonder geluid, nog niet op Start geklikt)'));
   if (!UNLOCKED) toast('Klik op Start voor geluid');
 }
@@ -933,6 +961,7 @@ function finishEv(ev) {
   if (!ev.hidden) { ev.hidden = true; hideClip(); }
   release(ev.p);
   ev.state = 'done'; ev.doneAt = Date.now();
+  if (TV) sendTvStatus();
   diag('Klaar met ' + ev.slot + (ev.drift != null ? ', verschil ' + fmtN(ev.drift, 2) + ' s' : ''));
   if (ev.test) endTest();
 }
@@ -972,12 +1001,13 @@ function resetPlan() {
 
 /* ---------- Testen: laden, de klok vlak voor het tijdstip zetten en afspelen ---------- */
 function runTest(key, slot) {
+  if (!TV && DB.settings.tvMode) { tvCommand({ klokslag: 'test', key, slot }); return; }   // test op de tv
   if (!YT_READY) { toast('YouTube is nog niet geladen'); return; }
   if (TEST) endTest();
   hardReset();
   TEST_PREV = CLOCK_SET ? OFFSET : 0;
   OFFSET = 0;
-  const ev = newEvent('test@' + slot, slot, key, slotAt(slot, Date.now()));
+  const ev = newEvent('test@' + slot, slot, key, slotAt(slot, Date.now() + TZ_FIX));
   ev.test = true;
   TEST = ev; EVENTS.set(ev.id, ev);
   badge('TEST ' + slot + ': laden');
@@ -985,7 +1015,7 @@ function runTest(key, slot) {
 }
 function armTest(ev) {
   ev.armed = true;
-  OFFSET = (ev.pr - 800) - Date.now();
+  OFFSET = (ev.pr - 800) - Date.now() - TZ_FIX;
   lastSec = -1;
   badge('TEST ' + ev.slot);
 }
@@ -995,6 +1025,7 @@ function endTest() {
   badge(CLOCK_SET ? 'Klok verzet' : '');
 }
 function testNext() {
+  if (!TV && DB.settings.tvMode) { tvCommand({ klokslag: 'testNext' }); return; }
   const n = nextSlot(nowMs());
   if (n) runTest(n.key, n.slot); else toast('Er staat geen nummer gepland');
 }
@@ -1084,6 +1115,16 @@ function updateHud() {
   const n = nextSlot(now);
   const playing = [...EVENTS.values()].find(ev => ev.state === 'playing' || ev.state === 'ending');
   let lab = 'Geen nummers gepland', time = '', title = '', artist = '', st = '', cls = '';
+  if (!TV && DB.settings.tvMode) {   // de klok staat op de tv: laat zien wat daar gebeurt
+    const tv = CAST.ready ? CAST.tv : null;
+    const src = tv && tv.playing ? tv.playing : tv && tv.next ? tv.next : n ? { slot: n.slot, title: MOMENTS.get(n.key).song.title, artist: MOMENTS.get(n.key).song.artist } : null;
+    lab = tv && tv.playing ? 'Op de tv: nu' : src ? 'Op de tv, volgende om' : 'Op de tv';
+    if (src) { time = src.slot; title = src.title; artist = src.artist; }
+    if (!CAST.session) { st = 'niet verbonden'; cls = 'busy'; } else if (CAST.ready) { st = 'verbonden'; cls = 'ok'; } else { st = 'starten'; cls = 'busy'; }
+    setTxt('#hlab', lab); setTxt('#htime', time); setTxt('#htitle', title); setTxt('#hartist', artist);
+    setTxt('#hst', st); $('#hst').className = cls; setTxt('#pre', '');
+    return;
+  }
   if (playing) { const s = MOMENTS.get(playing.key).song; lab = 'Nu'; time = playing.slot; title = s.title; artist = s.artist; }
   else if (n) {
     const s = MOMENTS.get(n.key).song, cs = cacheState(n.key);
@@ -1225,7 +1266,10 @@ function paneGeneral() {
     onclick: () => { DB.settings.theme = v; save(); applyTheme(); drawSeg(); }
   }, l)));
   drawSeg();
+  const castBtn = h('button', { class: 'btn sm', type: 'button', onclick: () => { closeLayer(); setTimeout(onCastButton, 300); } }, CAST.session || st.tvMode ? 'Opties' : 'Verbinden');
   return h('div', {},
+    row('Tv (Chromecast)', castStatusText(), castBtn),
+    row('Cast-app', st.castAppId ? 'Eigen app ' + st.castAppId : 'DashCast, gratis', h('button', { class: 'btn sm', type: 'button', onclick: openCastAppSheet }, 'Wijzigen')),
     h('div', { class: 'field' }, h('div', { class: 'lbl' }, 'Volume ', volTxt), vol),
     row('Video\'s controleren', prog, checkBtn),
     row('Klok verzetten', 'Om een tijdstip na te spelen met voorladen en al', h('div', { class: 'row2' }, timeIn,
@@ -1265,7 +1309,8 @@ function copyForClaude() {
 }
 function openDiag() {
   const info = [APP_NAME + ' ' + APP_VERSION, 'Data ' + DB.dataVersion + ', ' + Object.keys(DB.moments).length + ' afgesteld, ' + Object.keys(DB.choices).length + ' keuzes', navigator.userAgent];
-  const text = info.join('\n') + '\n\n' + (DIAG.length ? DIAG.slice().reverse().join('\n') : 'Nog geen meldingen.');
+  const tvd = CAST.tv && Array.isArray(CAST.tv.diag) ? '\n\nTv (' + CAST.device + ', versie ' + CAST.tv.version + '):\n' + CAST.tv.diag.slice().reverse().join('\n') : '';
+  const text = info.join('\n') + '\n\n' + (DIAG.length ? DIAG.slice().reverse().join('\n') : 'Nog geen meldingen.') + tvd;
   openSheet('Diagnose', h('div', { class: 'diag' }, text), [
     h('button', { class: 'btn', type: 'button', onclick: forceUpdate }, 'Nieuwste versie forceren'),
     h('button', { class: 'btn', type: 'button', onclick: () => copyText(text) }, 'Kopiëren'),
@@ -1402,6 +1447,310 @@ function openTune(key) {
   }, 50);
 }
 
+/* ---------- Tv: de klok op de Chromecast ----------
+   De telefoon start DashCast op de Chromecast en geeft het adres van deze app mee, met alle keuzes en afstellingen in de link.
+   DashCast opent dat adres; daarna neemt deze pagina het over als Cast-ontvanger, zodat hij blijft draaien en berichten
+   van de telefoon krijgt. Met een eigen Cast-app-ID werkt het hetzelfde, dan zonder DashCast ertussen. */
+const TV_SETTINGS = ['volume', 'startLeadMs', 'videoZoom', 'handsOnVideo', 'spinSec', 'lpLook', 'clipLen', 'fade'];
+const b64e = s => { let bin = ''; for (const x of new TextEncoder().encode(s)) bin += String.fromCharCode(x); return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const b64d = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
+const verCmp = (a, b) => { const x = String(a || '0').split('.').map(Number), y = String(b || '0').split('.').map(Number); for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; } return 0; };
+/* Alles wat de tv nodig heeft: keuzes, afstellingen, aan en uit per nummer en de instellingen van de clip. */
+function tvPayload() {
+  const songs = {};
+  for (const [id, v] of Object.entries(DB.songs)) if (v && (v.off || v.video)) songs[id] = { off: !!v.off, video: v.video || '' };
+  const settings = {};
+  for (const k of TV_SETTINGS) settings[k] = DB.settings[k];
+  let tz = '';
+  try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { /* geen tijdzone bekend */ }
+  return { v: APP_VERSION, tz, choices: DB.choices, moments: DB.moments, songs, settings };
+}
+const tvUrl = () => location.origin + BASE + '?tv=1&v=' + APP_VERSION + '#d=' + b64e(JSON.stringify(tvPayload()));
+
+let RCV = null, TV_NS = DASH_NS;
+function applyTvPayload(p, from) {
+  if (!p || typeof p !== 'object') return false;
+  if (p.choices && typeof p.choices === 'object') DB.choices = p.choices;
+  if (p.moments && typeof p.moments === 'object') DB.moments = p.moments;
+  if (p.songs && typeof p.songs === 'object') {
+    DB.songs = {};
+    for (const [id, v] of Object.entries(p.songs)) if (v) DB.songs[id] = { off: !!v.off, video: v.video || '' };
+  }
+  if (p.settings && typeof p.settings === 'object') for (const k of TV_SETTINGS) if (p.settings[k] !== undefined) DB.settings[k] = p.settings[k];
+  if (p.tz) DB.tvTz = String(p.tz);
+  save(); invalidate(); resetPlan(); applyTheme(); updateTz();
+  diag('Gegevens van de telefoon (' + from + '): ' + Object.keys(DB.choices).length + ' keuzes, ' + Object.keys(DB.moments).length + ' afgesteld');
+  updateHud(); poke();
+  return true;
+}
+/* Staat de Chromecast in een andere tijdzone dan de telefoon, dan loopt de klok toch op de tijd van de telefoon. */
+function tzOffsetMin(tz, t) {
+  const f = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+  const p = {};
+  for (const x of f.formatToParts(new Date(t))) p[x.type] = Number(x.value);
+  return Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute, p.second) - Math.floor(t / 1000) * 1000) / 60000);
+}
+function updateTz() {
+  if (!TV || !DB.tvTz) return;
+  let fix = 0;
+  try { const t = Date.now(); fix = (tzOffsetMin(DB.tvTz, t) + new Date(t).getTimezoneOffset()) * 60000; } catch (e) { fix = 0; }
+  if (fix !== TZ_FIX) {
+    TZ_FIX = fix; lastSec = -1; resetPlan();
+    if (fix) diag('Tijdzone van de tv gelijkgezet met de telefoon (' + fmtN(fix / 3600000, 1) + ' uur verschil)');
+  }
+}
+function initTv() {
+  document.documentElement.classList.add('tv');
+  if (IS_CAST) { UNLOCKED = true; $('#start').classList.add('gone'); }   // een Cast-apparaat mag zelf geluid maken
+  const m = location.hash.match(/[#&]d=([^&]+)/);
+  if (m) { try { applyTvPayload(JSON.parse(b64d(m[1])), 'link'); } catch (e) { diag('Gegevens in de link zijn onleesbaar: ' + e.message); } }
+  updateTz(); setInterval(updateTz, 5 * 60000);
+  buildRing();
+  setInterval(shiftClock, 3 * 60000);
+  setInterval(() => sendTvStatus(), 60000);
+  if (IS_CAST) loadReceiver();
+  diag('Tv-weergave gestart' + (IS_CAST ? ' op een Cast-apparaat' : ' in een browser'));
+}
+/* Dezelfde wijzerplaat nog een keer bovenop de clip, met een gat ter grootte van de clip en zwart tot buiten beeld.
+   Sommige Chromecasts tekenen video op een eigen laag die zich niet rond laat knippen; zo blijft de clip toch rond. */
+function buildRing() {
+  const NS = 'http://www.w3.org/2000/svg', R = 304;
+  const ring = $('#face').cloneNode(true);
+  ring.id = 'ring'; ring.setAttribute('viewBox', '-1000 -1000 3000 3000'); ring.setAttribute('aria-hidden', 'true'); ring.removeAttribute('aria-label');
+  const circ = r => 'M' + (500 - r) + ' 500a' + r + ' ' + r + ' 0 1 0 ' + (2 * r) + ' 0a' + r + ' ' + r + ' 0 1 0 ' + (-2 * r) + ' 0Z';
+  const path = (d, fill) => { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); p.setAttribute('fill-rule', 'evenodd'); p.setAttribute('fill', fill); return p; };
+  const [rim, disc] = ring.querySelectorAll('circle');
+  rim.replaceWith(path(circ(496) + circ(480), '#1b1b1b'));
+  disc.replaceWith(path(circ(480) + circ(R), '#fafafa'));
+  ring.prepend(path('M-1000 -1000H2000V2000H-1000Z' + circ(496), '#000'));
+  $('#vidwrap').after(ring);
+}
+function shiftClock() {   // een paar pixels opschuiven tegen inbranden op een oled-tv
+  const d = () => Math.round((Math.random() * 2 - 1) * 8);
+  $('#clock').style.transform = 'translate(' + d() + 'px,' + d() + 'px)';
+}
+function loadReceiver() {
+  const s = document.createElement('script');
+  s.src = 'https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js';
+  s.onload = initReceiver;
+  s.onerror = () => diag('De Cast-ontvanger kon niet laden');
+  document.head.append(s);
+}
+function initReceiver() {
+  if (RCV || typeof cast === 'undefined' || !cast.framework) return;
+  try {
+    const fw = cast.framework, ctx = fw.CastReceiverContext.getInstance();
+    // verborgen speler voor een stilstaand plaatje: zo blijft de Cast-app actief, ook als de telefoon weg is
+    const mp = document.createElement('cast-media-player');
+    mp.style.display = 'none';
+    document.body.append(mp);
+    for (const ns of [DASH_NS, OWN_NS]) ctx.addCustomMessageListener(ns, e => onTvMessage(e.data, e.senderId, ns));
+    ctx.addEventListener(fw.system.EventType.SENDER_CONNECTED, e => setTimeout(() => sendTvStatus(e.senderId), 400));
+    ctx.addEventListener(fw.system.EventType.READY, () => { safe(() => ctx.setApplicationState('Klokslag')); keepAlive(); });
+    const opts = new fw.CastReceiverOptions();
+    opts.disableIdleTimeout = true;
+    opts.statusText = 'Klokslag';
+    opts.customNamespaces = { [DASH_NS]: fw.system.MessageType.JSON, [OWN_NS]: fw.system.MessageType.JSON };
+    RCV = ctx;
+    ctx.start(opts);
+    // aanraakknoppen van een Nest Hub weghalen, die liggen anders over de klok
+    new MutationObserver(() => { const t = document.querySelector('touch-controls'); if (t) t.remove(); }).observe(document.body, { childList: true, subtree: true });
+    diag('Cast-ontvanger gestart');
+  } catch (e) { RCV = null; diag('Cast-ontvanger: ' + e.message); }
+}
+/* Elke 9 minuten een stilstaand plaatje in de verborgen speler. Zonder dat sluiten sommige Cast-apparaten
+   een app na ongeveer 10 minuten, omdat er niets speelt. */
+function keepAlive() {
+  try {
+    const m = cast.framework.messages, req = new m.LoadRequestData();
+    req.autoplay = true; req.requestId = 0;
+    req.media = new m.MediaInformation();
+    req.media.contentId = location.origin + BASE + 'icons/icon-512.png';
+    req.media.contentType = 'image/png';
+    req.media.streamType = m.StreamType.NONE;
+    req.media.metadata = new m.GenericMediaMetadata();
+    req.media.metadata.title = 'Klokslag';
+    const r = RCV.getPlayerManager().load(req);
+    if (r && r.catch) r.catch(e => diag('Wakker houden: ' + ((e && e.message) || e)));
+  } catch (e) { diag('Wakker houden: ' + e.message); }
+  setTimeout(keepAlive, 9 * 60000);
+}
+function onTvMessage(m, senderId, ns) {
+  if (typeof m === 'string') { try { m = JSON.parse(m); } catch (e) { return; } }
+  if (!m || typeof m !== 'object') return;
+  TV_NS = ns;
+  if (m.url) { tvOpenUrl(String(m.url)); return; }
+  if (m.klokslag === 'data') applyTvPayload(m.data, 'telefoon');
+  else if (m.klokslag === 'test') { if (MOMENTS.has(m.key)) runTest(m.key, m.slot); }
+  else if (m.klokslag === 'testNext') testNext();
+  sendTvStatus(senderId);
+}
+/* Een adres van de telefoon. Is het deze app, dan alleen de nieuwe gegevens overnemen (of een nieuwere versie laden).
+   Een ander adres opent de tv gewoon, zoals DashCast dat zelf ook doet. */
+function tvOpenUrl(url) {
+  let u;
+  try { u = new URL(url, location.href); } catch (e) { return; }
+  const ours = u.origin === location.origin && u.pathname === location.pathname && u.searchParams.get('tv') === '1';
+  if (!ours) { diag('Ander adres openen: ' + u.href); location.href = u.href; return; }
+  if (verCmp(u.searchParams.get('v'), APP_VERSION) > 0) { tvReload(u.href); return; }
+  const m = u.hash.match(/[#&]d=([^&]+)/);
+  if (m) { try { applyTvPayload(JSON.parse(b64d(m[1])), 'telefoon'); } catch (e) { diag('Gegevens van de telefoon onleesbaar: ' + e.message); } }
+  sendTvStatus();
+}
+function tvReload(href) {
+  if ([...EVENTS.values()].some(e => ['preroll', 'playing', 'ending'].includes(e.state))) { setTimeout(() => tvReload(href), 5000); return; }
+  diag('Nieuwe versie laden');
+  location.replace(href);
+}
+function tvStatus() {
+  const now = nowMs(), n = nextSlot(now);
+  const pl = [...EVENTS.values()].find(e => e.state === 'playing' || e.state === 'ending');
+  const info = k => { const s = MOMENTS.get(k).song; return { title: s.title, artist: s.artist }; };
+  return {
+    klokslag: 'status', version: APP_VERSION, time: fmtTime(now), yt: YT_READY,
+    next: n ? Object.assign({ slot: n.slot, ready: cacheState(n.key) === 'ready' }, info(n.key)) : null,
+    playing: pl ? Object.assign({ slot: pl.slot }, info(pl.key)) : null,
+    diag: DIAG.slice(-15)
+  };
+}
+function sendTvStatus(senderId) {
+  if (!RCV) return;
+  try { RCV.sendCustomMessage(TV_NS, senderId, tvStatus()); } catch (e) { /* er is niemand verbonden */ }
+}
+
+/* ---------- Casten vanaf de telefoon ---------- */
+const CAST = { api: false, ctx: null, session: null, state: 'NO_DEVICES_AVAILABLE', ready: false, tv: null, device: '', sheet: null };
+function loadCastSender() {
+  window.__onGCastApiAvailable = ok => { if (ok) initCastSender(); else { diag('Casten kan niet in deze browser'); drawCast(); } };
+  const s = document.createElement('script');
+  s.src = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1';
+  s.onerror = () => diag('De Cast-knop kon niet laden');
+  document.head.append(s);
+}
+function initCastSender() {
+  try {
+    const fw = cast.framework, ctx = fw.CastContext.getInstance();
+    ctx.setOptions({ receiverApplicationId: DB.settings.castAppId || DASH_APP, autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED });
+    ctx.addEventListener(fw.CastContextEventType.CAST_STATE_CHANGED, e => { CAST.state = e.castState; drawCast(); });
+    ctx.addEventListener(fw.CastContextEventType.SESSION_STATE_CHANGED, e => {
+      const S = fw.SessionState;
+      if (e.sessionState === S.SESSION_STARTED || e.sessionState === S.SESSION_RESUMED) castStarted(ctx.getCurrentSession(), e.sessionState === S.SESSION_RESUMED);
+      else if (e.sessionState === S.SESSION_ENDED) castEnded();
+      else if (e.sessionState === S.SESSION_START_FAILED) { toast('Verbinden met de tv lukte niet'); diag('Casten mislukt: ' + e.errorCode); }
+    });
+    CAST.api = true; CAST.ctx = ctx; CAST.state = ctx.getCastState();
+    diag('Casten beschikbaar via ' + (DB.settings.castAppId ? 'eigen app ' + DB.settings.castAppId : 'DashCast'));
+    drawCast();
+  } catch (e) { diag('Casten: ' + e.message); }
+}
+function castStarted(session, resumed) {
+  if (!session) return;
+  if (!DB.settings.tvMode) { DB.settings.tvMode = true; save(); }
+  if (TEST) endTest();
+  hardReset();
+  for (const p of POOL) if (!p.ev && p.key) { safe(() => p.yt.stopVideo()); p.key = null; p.cs = 'idle'; }   // telefoon laadt niets meer
+  CAST.session = session; CAST.ready = false; CAST.tv = null;
+  CAST.device = safe(() => session.getCastDevice().friendlyName) || 'je tv';
+  safe(() => session.addMessageListener(DASH_NS, onCastMessage));
+  sendToTv(urlMsg());
+  diag((resumed ? 'Weer verbonden met ' : 'Casten naar ') + CAST.device);
+  if (!resumed) toast('Klokslag start op ' + CAST.device);
+  drawCast(); updateHud();
+}
+function castEnded() {
+  if (!CAST.session) return;
+  CAST.session = null; CAST.ready = false;
+  diag('Verbinding met de tv verbroken');
+  drawCast(); updateHud();
+}
+function onCastMessage(ns, raw) {
+  let m;
+  try { m = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (e) { return; }
+  if (!m || m.klokslag !== 'status') return;   // DashCast stuurt ons eigen bericht terug, dat negeren we
+  CAST.tv = m;
+  if (!CAST.ready) { CAST.ready = true; diag('Klokslag draait op de tv, versie ' + m.version); toast('Klokslag staat op de tv'); }
+  drawCast(); updateHud();
+}
+const urlMsg = () => ({ url: tvUrl(), force: true, reload: false, reload_time: 0 });
+function sendToTv(msg) {
+  if (!CAST.session) return false;
+  try {
+    const r = CAST.session.sendMessage(DASH_NS, msg);
+    if (r && r.catch) r.catch(e => diag('Bericht naar de tv mislukt: ' + e));
+    return true;
+  } catch (e) { diag('Bericht naar de tv mislukt: ' + e.message); return false; }
+}
+let syncT = null;
+function syncTvSoon() { clearTimeout(syncT); syncT = setTimeout(() => { if (CAST.session && DB.settings.tvMode) sendToTv(urlMsg()); }, 700); }
+function tvCommand(msg) {
+  if (CAST.session && CAST.ready) { sendToTv(msg); toast('De test speelt op de tv'); }
+  else if (CAST.session) toast('De tv start Klokslag nog op, probeer het zo opnieuw');
+  else toast('Niet verbonden met de tv. Tik op de tv-knop om te verbinden.');
+}
+function castConnect() {
+  if (!CAST.ctx) { toast('Casten kan niet in deze browser. Open Klokslag in Chrome.'); return; }
+  const r = safe(() => CAST.ctx.requestSession());
+  if (r && r.then) r.then(() => {}, err => { if (err && err !== 'cancel') { toast('Verbinden met de tv lukte niet'); diag('Casten: ' + err); } });
+}
+function stopCasting() {
+  DB.settings.tvMode = false; save();
+  if (CAST.ctx && CAST.session) safe(() => CAST.ctx.endCurrentSession(true));
+  CAST.session = null; CAST.ready = false;
+  toast('De klok speelt weer op je telefoon');
+  drawCast(); updateHud();
+}
+function onCastButton() { if (CAST.session || DB.settings.tvMode) openCastSheet(); else castConnect(); }
+function drawCast() {
+  const b = $('#btnCast');
+  if (b) {
+    const show = !TV && ((CAST.api && CAST.state !== 'NO_DEVICES_AVAILABLE') || DB.settings.tvMode);
+    if (b.hidden === show) { b.hidden = !show; layoutHud(); }
+    b.classList.toggle('on', !!CAST.session);
+    b.classList.toggle('busy', CAST.state === 'CONNECTING' || (!!CAST.session && !CAST.ready));
+    b.setAttribute('aria-label', CAST.session ? 'Tv: verbonden met ' + CAST.device : 'Casten naar je tv');
+  }
+  if (CAST.sheet) CAST.sheet();
+}
+function castStatusText() {
+  if (CAST.session) return 'Verbonden met ' + CAST.device + (CAST.ready ? '' : ', Klokslag start op');
+  if (DB.settings.tvMode) return 'Staat op de tv, je telefoon is niet verbonden';
+  if (!CAST.api) return 'Casten werkt niet in deze browser. Open Klokslag in Chrome op je telefoon.';
+  if (CAST.state === 'NO_DEVICES_AVAILABLE') return 'Geen Chromecast gevonden op dit wifi-netwerk';
+  return 'Niet verbonden';
+}
+function openCastSheet() {
+  const box = h('div', {});
+  const draw = () => {
+    const tv = CAST.ready ? CAST.tv : null, lines = [castStatusText() + '.'];
+    if (tv) lines.push(tv.playing ? 'Speelt nu op de tv: ' + tv.playing.title + '.' : tv.next ? 'Volgende op de tv: ' + tv.next.slot + ', ' + tv.next.title + (tv.next.ready ? ' (klaar).' : ' (laden).') : 'Er staat geen nummer gepland.');
+    if (DB.settings.tvMode) lines.push('Je telefoon speelt zelf niets af zolang de klok op de tv staat.');
+    const btns = [];
+    if (CAST.session && CAST.ready) btns.push(h('button', { class: 'btn', type: 'button', onclick: () => tvCommand({ klokslag: 'testNext' }) }, 'Test volgende op de tv'));
+    if (CAST.session) btns.push(h('button', { class: 'btn', type: 'button', onclick: () => { sendToTv(urlMsg()); toast('Alles opnieuw naar de tv gestuurd'); } }, 'Stuur alles opnieuw'));
+    if (!CAST.session) btns.push(h('button', { class: 'btn primary', type: 'button', onclick: () => { closeLayer(); setTimeout(castConnect, 250); } }, DB.settings.tvMode ? 'Opnieuw verbinden' : 'Verbinden'));
+    if (CAST.session) btns.push(h('button', { class: 'btn danger', type: 'button', onclick: () => { closeLayer(); stopCasting(); } }, 'Stop casten'));
+    else if (DB.settings.tvMode) btns.push(h('button', { class: 'btn', type: 'button', onclick: () => { closeLayer(); stopCasting(); } }, 'Weer op de telefoon spelen'));
+    box.replaceChildren(...lines.map(t => h('p', { style: 'margin:0 0 8px;line-height:1.5' }, t)), h('div', { class: 'row2', style: 'margin-top:14px' }, btns));
+  };
+  draw();
+  CAST.sheet = draw;
+  openSheet('Tv', box, [h('button', { class: 'btn primary', type: 'button', onclick: closeLayer }, 'Klaar')], () => { CAST.sheet = null; });
+}
+function openCastAppSheet() {
+  const inp = h('input', { type: 'text', value: DB.settings.castAppId || '', placeholder: 'Leeg is DashCast', 'aria-label': 'Cast-app-ID', maxlength: '8', autocapitalize: 'characters', spellcheck: 'false' });
+  openSheet('Cast-app', h('div', {},
+    h('p', { class: 'small dim', style: 'margin-top:0;line-height:1.5' }, 'Standaard gebruikt Klokslag DashCast, een gratis Cast-app die een website op de tv laat zien. Heb je zelf een Cast-app geregistreerd, vul dan hier de app-ID in (8 tekens). Als adres van die app gebruik je ' + location.origin + BASE + '?tv=1'),
+    h('div', { class: 'row2' }, inp)), [
+    h('button', { class: 'btn', type: 'button', onclick: closeLayer }, 'Annuleren'),
+    h('button', { class: 'btn primary', type: 'button', onclick: () => {
+      const id = inp.value.trim().toUpperCase();
+      if (id && !/^[0-9A-F]{8}$/.test(id)) { toast('Een app-ID heeft 8 tekens: cijfers en de letters A tot en met F'); return; }
+      DB.settings.castAppId = id; save(); closeLayer();
+      toast('Opgeslagen, de app start opnieuw');
+      setTimeout(() => location.reload(), 900);
+    } }, 'Opslaan')]);
+}
+
 /* ---------- Bediening ---------- */
 let WAKE = null;
 async function wake() {
@@ -1425,13 +1774,14 @@ let idleT = null;
 function poke() {
   document.body.classList.remove('idle');
   clearTimeout(idleT);
-  idleT = setTimeout(() => { if (!LAYERS.length) document.body.classList.add('idle'); }, 3000);
+  idleT = setTimeout(() => { if (!LAYERS.length) document.body.classList.add('idle'); }, TV ? 10000 : 3000);
 }
 
 function init() {
   load();
   applyTheme();
   buildFace();
+  if (TV) initTv();
   requestAnimationFrame(drawHands);
   $('#btnStart').addEventListener('click', () => unlock(false));
   $('#btnStartFS').addEventListener('click', () => unlock(true));
@@ -1439,6 +1789,7 @@ function init() {
   $('#btnSettings').addEventListener('click', () => openSettings());
   $('#btnFull').addEventListener('click', toggleFull);
   $('#btnTestNext').addEventListener('click', testNext);
+  $('#btnCast').addEventListener('click', onCastButton);
   $('#clock').addEventListener('dblclick', () => { if (!FS_MODE) toggleFull(); });
   if (TOUCH) {
     $('#startText').textContent = 'Tik op Start, dan mag de klok geluid maken.';
@@ -1469,10 +1820,10 @@ function init() {
   setInterval(updateHud, 1000);
   updateHud();
   layoutHud();
+  drawCast();
   poke();
   loadYT();
-  persist();
-  setupServiceWorker();
+  if (!TV) { persist(); setupServiceWorker(); loadCastSender(); }
   diag(APP_NAME + ' ' + APP_VERSION + ' gestart, ' + SONGS.length + ' nummers, ' + slots().size + ' tijden');
 }
 
@@ -1499,7 +1850,7 @@ function setupServiceWorker() {
 }
 
 /* Voor de tests */
-window.__klok = { timing, EVENTS, POOL, get WANT() { return WANT; }, cacheState, get OFFSET() { return OFFSET; }, eff, slots, chosen, runTest, openTune, openSettings, nextSlot, status, get DB() { return DB; } };
+window.__klok = { TV, CAST, tvPayload, tvUrl, b64d, timing, EVENTS, POOL, get WANT() { return WANT; }, cacheState, get OFFSET() { return OFFSET; }, eff, slots, chosen, runTest, openTune, openSettings, nextSlot, status, get DB() { return DB; } };
 init();
 </script>
 </body>
