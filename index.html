@@ -179,7 +179,7 @@ input[type=range]{width:100%}
 /* Vast per app. APP_VERSION gaat bij elke oplevering omhoog, samen met sw.js. */
 const APP_ID = 'klokslag';
 const APP_NAME = 'Klokslag';
-const APP_VERSION = '0.3.0';
+const APP_VERSION = '0.3.1';
 const BASE = '/Klokslag/';
 const LS_KEY = APP_ID + '.data';
 const DIAG_KEY = APP_ID + '.diag';
@@ -513,15 +513,15 @@ let YT_READY = false;
 let UNLOCKED = false;
 const PV = { autoplay: 0, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, modestbranding: 1, playsinline: 1, rel: 0, cc_load_policy: 0 };
 function loadYT() {
-  if (window.YT && window.YT.Player) { onYTReady(); return; }
+  if (window.YT && window.YT.Player) { klokYTReady(); return; }
   const prev = window.onYouTubeIframeAPIReady;
-  window.onYouTubeIframeAPIReady = () => { if (prev) safe(prev); onYTReady(); };
+  window.onYouTubeIframeAPIReady = () => { if (prev) safe(prev); klokYTReady(); };
   const s = document.createElement('script');
   s.src = 'https://www.youtube.com/iframe_api';
   s.onerror = () => { diag('YouTube kon niet laden'); toast('YouTube is niet bereikbaar, de klok loopt wel'); };
   document.head.append(s);
 }
-function onYTReady() {
+function klokYTReady() {
   if (YT_READY) return;
   YT_READY = true;
   diag('YouTube-speler geladen');
