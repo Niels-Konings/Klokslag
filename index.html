@@ -190,7 +190,7 @@ input[type=range]{width:100%}
 /* Vast per app. APP_VERSION gaat bij elke oplevering omhoog, samen met sw.js. */
 const APP_ID = 'klokslag';
 const APP_NAME = 'Klokslag';
-const APP_VERSION = '0.4.0';
+const APP_VERSION = '0.5.0';
 const BASE = '/Klokslag/';
 const LS_KEY = APP_ID + '.data';
 const DIAG_KEY = APP_ID + '.diag';
@@ -439,6 +439,20 @@ for (const s of SONGS) for (const m of s.moments) MOMENTS.set(s.id + ':' + m.id,
 const songName = s => s.artist + ' - ' + s.title;
 const mirror = t => { const [hh, mm] = t.split(':').map(Number); return pad((hh + 12) % 24) + ':' + pad(mm); };
 /* Wat er voor een moment geldt: de basis uit songs.js met zijn eigen afstelling eroverheen. */
+/* Timing per video. Een live- of tv-opname heeft een geschatte verschuiving ten opzichte van de albumversie (voff).
+   Een afstelling hoort bij de video waarop je hem deed; andere video's schuiven mee. */
+const voffOf = (song, vid) => num((song.voff || {})[vid], 0);
+function timing(key, vid) {
+  const b = MOMENTS.get(key), o = DB.moments[key] || {}, s = b.song;
+  const off = voffOf(s, vid);
+  const live = !!(s.voff && vid in s.voff);
+  if (o.cal) {
+    const base = o.vid ? voffOf(s, o.vid) : off;
+    const mine = !o.vid || o.vid === vid;
+    return { at: r2(Math.max(0, num(o.at, b.m.at) + off - base)), pre: num(o.pre, b.m.pre), post: num(o.post, b.m.post), cal: mine, est: live && !mine, live };
+  }
+  return { at: r2(Math.max(0, b.m.at + off)), pre: b.m.pre, post: b.m.post, cal: false, est: live, live };
+}
 function eff(key) {
   const b = MOMENTS.get(key);
   if (!b) return null;
@@ -446,11 +460,12 @@ function eff(key) {
   const so = DB.songs[b.song.id] || {};
   const vids = b.song.videos.slice();
   if (so.video) { const i = vids.indexOf(so.video); if (i >= 0) vids.splice(i, 1); vids.unshift(so.video); }
+  const t = timing(key, vids[0]);
   return {
     key, song: b.song, m: b.m,
-    at: num(o.at, b.m.at), pre: num(o.pre, b.m.pre), post: num(o.post, b.m.post),
+    at: t.at, pre: t.pre, post: t.post,
     times: Array.isArray(o.times) ? o.times.slice() : b.m.times.slice(),
-    cal: !!o.cal, videos: vids, off: !!so.off
+    cal: t.cal, est: t.est, live: t.live, videos: vids, off: !!so.off
   };
 }
 let SLOT_CACHE = null;
@@ -606,10 +621,10 @@ let WANT = [];
 /* De video speelt eerst een paar seconden stil en onzichtbaar. Dan zijn de titel en knoppen van YouTube al weg
    en loopt hij gelijk met de klok als hij verschijnt. */
 const PRE_ROLL = 5;
-const cueOf = key => { const e = eff(key); return Math.max(0, e.at - e.pre - PRE_ROLL); };
+const cueOf = (key, vid) => { const t = timing(key, vid); return Math.max(0, t.at - t.pre - PRE_ROLL); };
 function loadKey(p, key, vi) {
   const e = eff(key);
-  p.key = key; p.vi = vi; p.vid = e.videos[vi]; p.clip = cueOf(key);
+  p.key = key; p.vi = vi; p.vid = e.videos[vi]; p.clip = cueOf(key, p.vid);
   p.cs = 'loading'; p.loadAt = Date.now(); p.played = false;
   safe(() => { p.yt.mute(); p.yt.loadVideoById({ videoId: p.vid, startSeconds: Math.max(0, p.clip - 0.3) }); });
   diag('Laden: ' + songName(e.song) + ' (' + p.vid + ')');
@@ -658,7 +673,7 @@ function preloadTick() {
     // afgesteld of andere video gekozen: opnieuw laden
     if (p.key && !p.ev && (p.cs === 'ready' || p.cs === 'loading')) {
       const e = eff(p.key);
-      if (Math.abs(p.clip - cueOf(p.key)) > 0.05 || !e.videos.includes(p.vid)) { p.key = null; p.cs = 'idle'; safe(() => p.yt.pauseVideo()); }
+      if (Math.abs(p.clip - cueOf(p.key, p.vid)) > 0.05 || !e.videos.includes(p.vid)) { p.key = null; p.cs = 'idle'; safe(() => p.yt.pauseVideo()); }
     }
     updateLoad(p);
   }
@@ -684,15 +699,19 @@ let TEST_PREV = 0;
 const FADE_OUT = 1000;
 function newEvent(id, slot, key, T) {
   const e = eff(key);
-  const clipStart = Math.max(0, e.at - e.pre);
-  const ev = {
-    id, slot, key, T, at: e.at, pre: e.at - clipStart, post: e.post, clipStart,
-    show: T - (e.at - clipStart) * 1000, end: T + e.post * 1000,
-    videos: e.videos, vi: 0, state: 'new', p: null, test: false, armed: false, checks: 0, pchecks: 0, pcheckAt: 0, drift: null, timer: null, doneAt: 0
-  };
+  const ev = { id, slot, key, T, videos: e.videos, vi: 0, state: 'new', p: null, test: false, armed: false, checks: 0, pchecks: 0, pcheckAt: 0, drift: null, timer: null, doneAt: 0 };
+  applyVid(ev, e.videos[0]);
+  return ev;
+}
+/* Tijden van het fragment voor de video die echt geladen is (een live-versie loopt anders dan het album). */
+function applyVid(ev, vid) {
+  const t = timing(ev.key, vid);
+  const clipStart = Math.max(0, t.at - t.pre);
+  ev.vid = vid; ev.at = t.at; ev.clipStart = clipStart; ev.pre = t.at - clipStart; ev.post = t.post;
+  ev.show = ev.T - (t.at - clipStart) * 1000;
+  ev.end = ev.T + t.post * 1000;
   ev.cue = Math.max(0, clipStart - PRE_ROLL);         // hier staat de video klaar
   ev.pr = ev.show - (clipStart - ev.cue) * 1000;      // hier begint het stille voorspelen
-  return ev;
 }
 function schedulerTick() {
   const now = nowMs();
@@ -724,6 +743,7 @@ function drive(ev, now) {
         loadKey(p, ev.key, 0);
       }
       ev.p = p; p.ev = ev; ev.vi = p.vi; ev.loadAt = p.loadAt;
+      applyVid(ev, p.vid);
       ev.state = 'loading';
       if (p.cs === 'ready') diag('Uit voorraad: ' + ev.slot + ' ' + songName(MOMENTS.get(ev.key).song));
       drive(ev, now);
@@ -851,7 +871,7 @@ function onPlayerError(p, code) {
   const ev = p.ev;
   if (ev && ev.state !== 'loading') { failEv(ev, 'video niet afspeelbaar (' + code + ')'); return; }
   const vids = eff(p.key).videos;
-  if (p.vi + 1 < vids.length) { loadKey(p, p.key, p.vi + 1); if (ev) { ev.vi = p.vi; ev.loadAt = p.loadAt; } return; }
+  if (p.vi + 1 < vids.length) { loadKey(p, p.key, p.vi + 1); if (ev) { ev.vi = p.vi; ev.loadAt = p.loadAt; applyVid(ev, p.vid); } return; }
   p.cs = 'failed'; FAILED.set(p.key, Date.now());
   if (ev) failEv(ev, 'video niet afspeelbaar (' + code + ')');
 }
@@ -962,6 +982,7 @@ function status(key) {
   if (c.checked && !c.vid) return ['bad', 'Video werkt niet'];
   if (c.err) return ['bad', 'Video werkt niet (' + c.err + ')'];
   if (e.cal) return ['good', 'Afgesteld'];
+  if (e.est) return ['warn', 'Live-opname, nog afstellen'];
   if (c.checked && c.dur && Math.abs(c.dur - e.song.albumDur) <= 3) return ['', 'Geschat, lengte klopt'];
   if (c.checked && c.dur) return ['warn', 'Afstellen nodig'];
   return ['', 'Geschat'];
@@ -1028,16 +1049,20 @@ function paneTimes() {
 function paneSongs() {
   const list = h('div', {});
   const search = h('input', { class: 'search', type: 'search', placeholder: 'Zoek op artiest of titel', 'aria-label': 'Zoeken' });
+  let only = false;
+  const needs = s => s.moments.some(m => status(s.id + ':' + m.id)[0] === 'warn');
+  const filt = h('button', { class: 'btn sm', type: 'button', 'aria-pressed': 'false', onclick: () => { only = !only; filt.classList.toggle('primary', only); filt.setAttribute('aria-pressed', String(only)); draw(); } });
   const draw = () => {
     const q = search.value.trim().toLowerCase();
+    filt.textContent = 'Alleen nog afstellen (' + SONGS.filter(needs).length + ')';
     const songs = SONGS.slice().sort((a, b) => a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title))
-      .filter(s => !q || songName(s).toLowerCase().includes(q));
+      .filter(s => (!q || songName(s).toLowerCase().includes(q)) && (!only || needs(s)));
     list.replaceChildren(...songs.map(songCard));
     if (!songs.length) list.append(h('p', { class: 'dim' }, 'Niets gevonden.'));
   };
   search.addEventListener('input', draw);
   draw();
-  return h('div', {}, search, list);
+  return h('div', {}, search, h('div', { class: 'row2', style: 'margin-top:8px' }, filt), list);
 }
 function songCard(s) {
   const so = DB.songs[s.id] || {};
@@ -1171,7 +1196,11 @@ function openTune(key) {
   const play = from => { safe(() => { cp.seekTo(Math.max(0, from), true); cp.unMute(); cp.setVolume(DB.settings.volume); cp.playVideo(); }); };
   const tap = () => { st.at = r2(Math.max(0, ctime() - 0.08)); render(); toast('Moment op ' + fmtSec(st.at)); };
   const preview = () => { stopAt = st.at + st.post; play(st.at - st.pre); };
-  const loadVid = id => { st.vid = id; vinfo.textContent = 'Video laden...'; safe(() => cp.cueVideoById({ videoId: id, startSeconds: Math.max(0, st.at - 12) })); };
+  const loadVid = id => {
+    st.vid = id;
+    const t = timing(key, id); st.at = t.at; st.pre = t.pre; st.post = t.post; render();   // elke versie heeft zijn eigen moment
+    vinfo.textContent = 'Video laden...'; safe(() => cp.cueVideoById({ videoId: id, startSeconds: Math.max(0, st.at - 12) }));
+  };
   const linkIn = h('input', { type: 'text', placeholder: 'Plak een YouTube-link', 'aria-label': 'YouTube-link' });
   const onKeyUp = ev => { if (ev.code === 'Space' && !(ev.target && ev.target.tagName === 'INPUT')) ev.preventDefault(); };
   const onKey = ev => {
@@ -1185,6 +1214,7 @@ function openTune(key) {
     box, vinfo,
     h('div', { class: 'row2' },
       h('button', { class: 'btn sm', type: 'button', onclick: () => play(st.at - 12) }, 'Speel vanaf 12 s ervoor'),
+      h('button', { class: 'btn sm', type: 'button', onclick: () => play(st.at - 30) }, '30 s ervoor'),
       h('button', { class: 'btn sm', type: 'button', onclick: () => play(0) }, 'Vanaf het begin'),
       h('button', { class: 'btn sm', type: 'button', onclick: () => safe(() => cp.pauseVideo()) }, 'Pauze')),
     h('p', { class: 'small dim' }, 'Tip: tik mee als het tijdwoord begint. Met de pijltjes links en rechts schuif je het moment 0,1 s.'));
@@ -1218,7 +1248,7 @@ function openTune(key) {
     } }, 'Schatting'),
     h('button', { class: 'btn', type: 'button', onclick: closeLayer }, 'Annuleren'),
     h('button', { class: 'btn primary', type: 'button', onclick: () => {
-      DB.moments[key] = { at: st.at, pre: st.pre, post: st.post, times: st.times, cal: true };
+      DB.moments[key] = { at: st.at, pre: st.pre, post: st.post, times: st.times, cal: true, vid: st.vid };
       if (st.vid !== s.videos[0] || (DB.songs[s.id] || {}).video) DB.songs[s.id] = Object.assign(DB.songs[s.id] || {}, { video: st.vid });
       save(); invalidate(); resetPlan(); closeLayer(); toast('Opgeslagen');
       diag('Afgesteld ' + key + ': ' + fmtSec(st.at) + ', -' + st.pre + '/+' + st.post + ', ' + st.times.join(','));
@@ -1240,7 +1270,9 @@ function openTune(key) {
     if (d > 0) {
       const vd = safe(() => cp.getVideoData()) || {};
       const same = Math.abs(d - s.albumDur) <= 3;
-      const txt = (vd.title || st.vid) + ', ' + fmtDur(d) + '. Albumversie ' + fmtDur(s.albumDur) + (same ? ': lengte klopt, de schatting zit er waarschijnlijk dichtbij.' : ': andere lengte, tik het moment zelf.');
+      const live = timing(key, st.vid).live;
+      const txt = (vd.title || st.vid) + ', ' + fmtDur(d) + '. ' + (live ? 'Live- of tv-opname: het moment is geschat. Speel af, tik op het tijdwoord en sla op.'
+        : 'Albumversie ' + fmtDur(s.albumDur) + (same ? ': lengte klopt, de schatting zit er waarschijnlijk dichtbij.' : ': andere lengte, tik het moment zelf.'));
       if (vinfo.textContent !== txt) vinfo.textContent = txt;
     }
     const left = st.at - t;
@@ -1338,7 +1370,7 @@ function setupServiceWorker() {
 }
 
 /* Voor de tests */
-window.__klok = { EVENTS, POOL, get WANT() { return WANT; }, cacheState, get OFFSET() { return OFFSET; }, eff, slots, chosen, runTest, openTune, openSettings, nextSlot, status, get DB() { return DB; } };
+window.__klok = { timing, EVENTS, POOL, get WANT() { return WANT; }, cacheState, get OFFSET() { return OFFSET; }, eff, slots, chosen, runTest, openTune, openSettings, nextSlot, status, get DB() { return DB; } };
 init();
 </script>
 </body>
