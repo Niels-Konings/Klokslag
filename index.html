@@ -46,8 +46,19 @@ input,select{font:inherit;color:inherit}
 #hands .halo{stroke:#fff;stroke-linecap:round;opacity:0;transition:opacity .5s}
 #hands.onvideo .halo{opacity:.9}
 #hands.hide{opacity:0;transition:opacity .5s}
-#vidwrap{position:absolute;left:50%;top:50%;width:var(--vr);height:var(--vr);transform:translate(-50%,-50%);border-radius:50%;overflow:hidden;clip-path:circle(50% at 50% 50%);background:#000;opacity:0;transition:opacity .5s ease}
-#vidwrap.show{opacity:1}
+#vidwrap{position:absolute;left:50%;top:50%;width:var(--vr);height:var(--vr);transform:translate(-50%,-50%) scale(0);border-radius:50%;overflow:hidden;clip-path:circle(50% at 50% 50%);background:#000;opacity:0;transition:transform .95s cubic-bezier(.55,0,.75,.15),opacity .15s linear .85s;will-change:transform}
+#vidwrap.show{transform:translate(-50%,-50%) scale(1);opacity:1;transition:transform 1.1s cubic-bezier(.16,1,.3,1),opacity .15s linear}
+#disc{position:absolute;inset:0}
+#vidwrap.spin #disc{animation:lpspin var(--spin,12s) linear infinite}
+html.nospin #vidwrap.spin #disc{animation:none}
+@keyframes lpspin{to{transform:rotate(360deg)}}
+/* Plaat-look: rand, groeven en een glans die blijft staan terwijl de plaat draait */
+#lp{position:absolute;inset:0;border-radius:50%;pointer-events:none;
+  background:
+    radial-gradient(circle closest-side,rgba(0,0,0,0) 93.5%,rgba(0,0,0,.55) 96%,#0b0b0b 97.8%,rgba(255,255,255,.14) 98.7%,#050505 99.4%),
+    conic-gradient(from 200deg,rgba(255,255,255,0),rgba(255,255,255,.13) 6%,rgba(255,255,255,0) 13%,rgba(255,255,255,0) 50%,rgba(255,255,255,.09) 56%,rgba(255,255,255,0) 63%,rgba(255,255,255,0)),
+    repeating-radial-gradient(circle closest-side,rgba(0,0,0,0) 0 1.05%,rgba(0,0,0,.09) 1.2%,rgba(0,0,0,0) 1.35%)}
+html.nolp #lp{display:none}
 .pslot{position:absolute;left:50%;top:50%;width:calc(177.78% * var(--vz));height:calc(100% * var(--vz));transform:translate(-50%,-50%);opacity:0}
 .pslot.on{opacity:1}
 .pslot iframe{width:100%;height:100%;border:0;pointer-events:none;display:block}
@@ -143,7 +154,7 @@ input[type=range]{width:100%}
 <div id="stage">
   <div id="clock">
     <svg id="face" viewBox="0 0 1000 1000" aria-label="Klok"></svg>
-    <div id="vidwrap"><div id="vidpool"></div></div>
+    <div id="vidwrap"><div id="disc"><div id="vidpool"></div></div><div id="lp"></div></div>
     <svg id="hands" viewBox="0 0 1000 1000" aria-hidden="true">
       <g id="hH"><line class="halo" x1="500" y1="545" x2="500" y2="262" stroke-width="30"/><line x1="500" y1="545" x2="500" y2="262" stroke="#111" stroke-width="20" stroke-linecap="round"/></g>
       <g id="hM"><line class="halo" x1="500" y1="562" x2="500" y2="150" stroke-width="22"/><line x1="500" y1="562" x2="500" y2="150" stroke="#111" stroke-width="13" stroke-linecap="round"/></g>
@@ -179,11 +190,11 @@ input[type=range]{width:100%}
 /* Vast per app. APP_VERSION gaat bij elke oplevering omhoog, samen met sw.js. */
 const APP_ID = 'klokslag';
 const APP_NAME = 'Klokslag';
-const APP_VERSION = '0.3.1';
+const APP_VERSION = '0.4.0';
 const BASE = '/Klokslag/';
 const LS_KEY = APP_ID + '.data';
 const DIAG_KEY = APP_ID + '.diag';
-const DATA_VERSION = 2;
+const DATA_VERSION = 3;
 
 /* Hulpjes */
 const $ = sel => document.querySelector(sel);
@@ -233,7 +244,7 @@ const safe = fn => { try { return fn(); } catch (e) { diag('Speler: ' + e.messag
 function defaults() {
   return {
     dataVersion: DATA_VERSION, createdAt: Date.now(), updatedAt: 0,
-    settings: { theme: 'system', volume: 80, startLeadMs: 150, preloadSec: 120, videoZoom: 1.15, handsOnVideo: true, preloadSlots: 3, preloadAll: true },
+    settings: { theme: 'system', volume: 80, startLeadMs: 150, preloadSec: 120, videoZoom: 1.15, handsOnVideo: true, preloadSlots: 3, preloadAll: true, spinSec: 12, lpLook: true },
     choices: {}, songs: {}, moments: {}
   };
 }
@@ -244,6 +255,11 @@ function migrate(d) {
     if (typeof d.settings.preloadSlots !== 'number') d.settings.preloadSlots = 3;
     if (typeof d.settings.preloadAll !== 'boolean') d.settings.preloadAll = true;
     d.dataVersion = 2;
+  }
+  if (d.dataVersion < 3) {   // 0.4.0: de clip draait als een plaat
+    if (typeof d.settings.spinSec !== 'number') d.settings.spinSec = 12;
+    if (typeof d.settings.lpLook !== 'boolean') d.settings.lpLook = true;
+    d.dataVersion = 3;
   }
   return d;
 }
@@ -286,6 +302,9 @@ function applyTheme() {
   else document.documentElement.removeAttribute('data-theme');
   document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.setAttribute('content', '#000000'));
   document.documentElement.style.setProperty('--vz', String(DB.settings.videoZoom || 1.15));
+  document.documentElement.style.setProperty('--spin', (DB.settings.spinSec || 12) + 's');
+  document.documentElement.classList.toggle('nospin', !DB.settings.spinSec);
+  document.documentElement.classList.toggle('nolp', !DB.settings.lpLook);
 }
 
 /* Terugknop. Elke sheet is een laag in de geschiedenis, de bovenste gaat eerst dicht. */
@@ -504,6 +523,8 @@ function drawHands() {
     $('#hM').setAttribute('transform', 'rotate(' + ((m + s / 60) * 6) + ' 500 500)');
     $('#hH').setAttribute('transform', 'rotate(' + ((hr + m / 60 + s / 3600) * 30) + ' 500 500)');
   }
+  // YouTube geeft de tijd in stapjes door; elk beeld kijken maakt de meting veel nauwkeuriger
+  for (const ev of EVENTS.values()) if (ev.p && (ev.state === 'preroll' || ev.state === 'playing')) ptime(ev.p);
   requestAnimationFrame(drawHands);
 }
 
@@ -582,10 +603,13 @@ const MAX_PLAYERS = 20;
 const MAX_LOADING = 2;
 const FAILED = new Map();
 let WANT = [];
-const clipOf = key => { const e = eff(key); return Math.max(0, e.at - e.pre); };
+/* De video speelt eerst een paar seconden stil en onzichtbaar. Dan zijn de titel en knoppen van YouTube al weg
+   en loopt hij gelijk met de klok als hij verschijnt. */
+const PRE_ROLL = 5;
+const cueOf = key => { const e = eff(key); return Math.max(0, e.at - e.pre - PRE_ROLL); };
 function loadKey(p, key, vi) {
   const e = eff(key);
-  p.key = key; p.vi = vi; p.vid = e.videos[vi]; p.clip = clipOf(key);
+  p.key = key; p.vi = vi; p.vid = e.videos[vi]; p.clip = cueOf(key);
   p.cs = 'loading'; p.loadAt = Date.now(); p.played = false;
   safe(() => { p.yt.mute(); p.yt.loadVideoById({ videoId: p.vid, startSeconds: Math.max(0, p.clip - 0.3) }); });
   diag('Laden: ' + songName(e.song) + ' (' + p.vid + ')');
@@ -618,7 +642,6 @@ function freePlayer(wantSet) {
 function updateLoad(p) {
   if (p.cs !== 'loading') return;
   if (p.ev && p.ev.state !== 'loading') return;
-  if (p.ev && !p.ev.test && nowMs() >= p.ev.show - DB.settings.startLeadMs) return;   // de planner start hem zelf
   if (isContent(p, Math.max(0, p.clip - 0.3))) {
     safe(() => { p.yt.pauseVideo(); p.yt.seekTo(p.clip, true); });
     p.cs = 'ready';
@@ -635,7 +658,7 @@ function preloadTick() {
     // afgesteld of andere video gekozen: opnieuw laden
     if (p.key && !p.ev && (p.cs === 'ready' || p.cs === 'loading')) {
       const e = eff(p.key);
-      if (Math.abs(p.clip - clipOf(p.key)) > 0.05 || !e.videos.includes(p.vid)) { p.key = null; p.cs = 'idle'; safe(() => p.yt.pauseVideo()); }
+      if (Math.abs(p.clip - cueOf(p.key)) > 0.05 || !e.videos.includes(p.vid)) { p.key = null; p.cs = 'idle'; safe(() => p.yt.pauseVideo()); }
     }
     updateLoad(p);
   }
@@ -658,15 +681,18 @@ const cacheState = key => { const p = POOL.find(q => q.key === key && (q.cs === 
 const EVENTS = new Map();
 let TEST = null;
 let TEST_PREV = 0;
-const FADE_OUT = 900;
+const FADE_OUT = 1000;
 function newEvent(id, slot, key, T) {
   const e = eff(key);
   const clipStart = Math.max(0, e.at - e.pre);
-  return {
+  const ev = {
     id, slot, key, T, at: e.at, pre: e.at - clipStart, post: e.post, clipStart,
     show: T - (e.at - clipStart) * 1000, end: T + e.post * 1000,
-    videos: e.videos, vi: 0, state: 'new', p: null, test: false, armed: false, checks: 0, drift: null, timer: null, doneAt: 0
+    videos: e.videos, vi: 0, state: 'new', p: null, test: false, armed: false, checks: 0, pchecks: 0, pcheckAt: 0, drift: null, timer: null, doneAt: 0
   };
+  ev.cue = Math.max(0, clipStart - PRE_ROLL);         // hier staat de video klaar
+  ev.pr = ev.show - (clipStart - ev.cue) * 1000;      // hier begint het stille voorspelen
+  return ev;
 }
 function schedulerTick() {
   const now = nowMs();
@@ -705,28 +731,37 @@ function drive(ev, now) {
     }
     case 'loading': {
       const p = ev.p;
+      updateLoad(p);
       if (p.cs === 'ready') {
         ev.state = 'ready';
         if (ev.test && !ev.armed) armTest(ev);
         drive(ev, nowMs());
         return;
       }
-      if (ev.test) return;   // updateLoad maakt hem klaar of geeft op
-      const content = isContent(p, Math.max(0, ev.clipStart - 0.3));
-      if (now >= ev.show - DB.settings.startLeadMs) {
-        if (content) {   // te laat klaar: spring naar waar het fragment nu moet zijn
-          const want = ev.clipStart + (now - ev.show) / 1000;
-          if (now >= ev.T - 300) { failEv(ev, 'niet op tijd geladen'); return; }
-          safe(() => p.yt.seekTo(want + 0.2, true));
-          startPlaying(ev);
-        } else if (now >= ev.T - 300) failEv(ev, 'niet op tijd geladen');
-        return;
-      }
+      if (!ev.test && now >= ev.T - 300) failEv(ev, 'niet op tijd geladen');
       return;
     }
     case 'ready': {
-      const t0 = ev.show - DB.settings.startLeadMs;
-      if (!ev.timer && t0 - now < 800) ev.timer = setTimeout(() => startPlaying(ev), Math.max(0, t0 - nowMs()));
+      const t0 = ev.pr - DB.settings.startLeadMs;
+      if (!ev.timer && t0 - now < 800) ev.timer = setTimeout(() => startPreroll(ev), Math.max(0, t0 - nowMs()));
+      return;
+    }
+    case 'preroll': {
+      // Stil en onzichtbaar bijstellen, zodat hij precies goed loopt als hij verschijnt.
+      const p = ev.p;
+      const el = (now - ev.pr) / 1000;
+      if (pstate(p) === 1 && now < ev.show - 400 && now - ev.pcheckAt >= 1000 &&
+          ((ev.pchecks === 0 && el >= 1) || (ev.pchecks === 1 && now >= ev.show - 1400))) {
+        ev.pchecks++; ev.pcheckAt = now;
+        const want = ev.cue + el;
+        const d = ptime(p) - want;
+        ev.drift = d;
+        if (Math.abs(d) > 0.12) {
+          safe(() => p.yt.seekTo(want + 0.1, true));
+          diag('Voorspelen ' + ev.slot + ': ' + fmtN(d, 2) + ' s bijgesteld');
+        }
+      }
+      if (!ev.timer && ev.show - now < 800) ev.timer = setTimeout(() => reveal(ev), Math.max(0, ev.show - nowMs()));
       return;
     }
     case 'playing': {
@@ -734,8 +769,7 @@ function drive(ev, now) {
       if (now >= ev.end - FADE_OUT || Date.now() - ev.startedReal > (ev.pre + ev.post + 5) * 1000) {
         ev.state = 'ending';
         ramp(ev.p, DB.settings.volume, 0, FADE_OUT - 100);
-        $('#vidwrap').classList.remove('show');
-        $('#hands').classList.remove('onvideo', 'hide');
+        hideClip();
       }
       return;
     }
@@ -745,15 +779,38 @@ function drive(ev, now) {
     }
   }
 }
-function startPlaying(ev) {
-  if (ev.state !== 'ready' && ev.state !== 'loading') return;
+/* Stil starten, ruim voor het fragment. Te laat? Dan springt hij naar waar hij nu moet zijn. */
+function startPreroll(ev) {
+  if (ev.state !== 'ready') return;
   const p = ev.p;
   ev.timer = null;
   p.played = true; p.cs = 'playing';
+  const late = (nowMs() + DB.settings.startLeadMs - ev.pr) / 1000;
+  safe(() => {
+    p.yt.mute(); p.yt.setVolume(0);
+    if (late > 0.05) p.yt.seekTo(ev.cue + late, true);
+    p.yt.playVideo();
+  });
+  ev.state = 'preroll'; ev.pchecks = 0; ev.pcheckAt = 0;
+  if (late > 0.3) diag('Voorspelen ' + ev.slot + ' begon ' + fmtN(late, 1) + ' s te laat, ingehaald');
+}
+let SPIN_T = null;
+function hideClip() {
+  $('#vidwrap').classList.remove('show');
+  $('#hands').classList.remove('onvideo', 'hide');
+  clearTimeout(SPIN_T);
+  SPIN_T = setTimeout(() => { if (!$('#vidwrap').classList.contains('show')) $('#vidwrap').classList.remove('spin'); }, 1200);
+}
+/* De clip groeit vanuit het midden en draait als een plaat. */
+function reveal(ev) {
+  if (ev.state !== 'preroll') return;
+  const p = ev.p;
+  ev.timer = null;
   showPlayer(p);
-  safe(() => { p.yt.setVolume(0); if (UNLOCKED) p.yt.unMute(); p.yt.playVideo(); });
-  ramp(p, 0, DB.settings.volume, 700);
-  $('#vidwrap').classList.add('show');
+  safe(() => { p.yt.setVolume(0); if (UNLOCKED) p.yt.unMute(); if (pstate(p) !== 1) p.yt.playVideo(); });
+  ramp(p, 0, DB.settings.volume, 600);
+  clearTimeout(SPIN_T);
+  $('#vidwrap').classList.add('show', 'spin');
   $('#hands').classList.add(DB.settings.handsOnVideo ? 'onvideo' : 'hide');
   ev.state = 'playing'; ev.startedAt = nowMs(); ev.startedReal = Date.now(); ev.checks = 0;
   diag('Start ' + ev.slot + ': ' + songName(MOMENTS.get(ev.key).song) + (UNLOCKED ? '' : ' (zonder geluid, nog niet op Start geklikt)'));
@@ -782,7 +839,7 @@ function finishEv(ev) {
 function failEv(ev, why) {
   clearTimeout(ev.timer);
   if (ev.p) release(ev.p);
-  if (ev.state === 'playing' || ev.state === 'ending') { $('#vidwrap').classList.remove('show'); $('#hands').classList.remove('onvideo', 'hide'); }
+  if (ev.state === 'playing' || ev.state === 'ending') hideClip();
   ev.state = 'failed'; ev.doneAt = Date.now();
   diag('Overgeslagen ' + ev.slot + ': ' + why);
   if (ev.test) { toast('Test mislukt: ' + why); endTest(); }
@@ -801,7 +858,7 @@ function onPlayerError(p, code) {
 /* Alles stoppen, ook wat speelt. Nodig als de klok verspringt. */
 function hardReset() {
   for (const [id, ev] of EVENTS) { clearTimeout(ev.timer); if (ev.p) release(ev.p); EVENTS.delete(id); }
-  $('#vidwrap').classList.remove('show'); $('#hands').classList.remove('onvideo', 'hide');
+  $('#vidwrap').classList.remove('show', 'spin'); $('#hands').classList.remove('onvideo', 'hide');
 }
 /* Alles wat nog niet speelt opnieuw plannen, bijvoorbeeld na een andere keuze of afstelling. */
 function resetPlan() {
@@ -828,7 +885,7 @@ function runTest(key, slot) {
 }
 function armTest(ev) {
   ev.armed = true;
-  OFFSET = (ev.show - 2500) - Date.now();
+  OFFSET = (ev.pr - 800) - Date.now();
   lastSec = -1;
   badge('TEST ' + ev.slot);
 }
@@ -1016,6 +1073,10 @@ function paneGeneral() {
   const preTxt = h('span', { class: 'dim' }, String(st.preloadSlots));
   const preSlots = d => { st.preloadSlots = Math.max(1, Math.min(5, st.preloadSlots + d)); preTxt.textContent = String(st.preloadSlots); save(); };
   const preAll = h('button', { class: 'btn sm', type: 'button', onclick: () => { st.preloadAll = !st.preloadAll; preAll.textContent = st.preloadAll ? 'Aan' : 'Uit'; save(); } }, st.preloadAll ? 'Aan' : 'Uit');
+  const spinSel = h('select', { 'aria-label': 'Draaisnelheid', onchange: () => { st.spinSec = Number(spinSel.value); applyTheme(); save(); } },
+    [[24, 'Heel rustig, 24 s per rondje'], [12, 'Rustig, 12 s per rondje'], [6, 'Sneller, 6 s per rondje'], [0, 'Niet draaien']]
+      .map(([v, l]) => h('option', { value: v, selected: st.spinSec === v }, l)));
+  const lpBtn = h('button', { class: 'btn sm', type: 'button', onclick: () => { st.lpLook = !st.lpLook; lpBtn.textContent = st.lpLook ? 'Aan' : 'Uit'; applyTheme(); save(); } }, st.lpLook ? 'Aan' : 'Uit');
   const timeIn = h('input', { type: 'time', step: 1, 'aria-label': 'Tijd' });
   timeIn.value = fmtTimeS(nowMs());
   const prog = h('small', {}, (() => { const n = Object.values(DB.songs).filter(x => x.checked).length; return n ? n + ' van ' + SONGS.length + ' gecontroleerd' : 'Speelt elke video kort af zonder geluid, duurt een paar minuten'; })());
@@ -1047,6 +1108,8 @@ function paneGeneral() {
       } }, 'Zet'),
       h('button', { class: 'btn sm', type: 'button', onclick: () => { hardReset(); OFFSET = 0; CLOCK_SET = false; lastSec = -1; badge(''); toast('Echte tijd'); } }, 'Echte tijd'))),
     row('Wijzers tijdens een clip', null, hands),
+    row('Clip draait als een plaat', null, spinSel),
+    row('Plaat-look', 'Rand, groeven en glans over de clip', lpBtn),
     row('Voorladen', 'Hoeveel komende tijden altijd klaarstaan', h('div', { class: 'row2' },
       h('button', { class: 'btn sm', type: 'button', onclick: () => preSlots(-1) }, '-'), preTxt,
       h('button', { class: 'btn sm', type: 'button', onclick: () => preSlots(1) }, '+'))),
