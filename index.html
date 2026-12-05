@@ -56,6 +56,7 @@ input,select{font:inherit;color:inherit}
 #hud{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;gap:12px;padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));color:#cfd3dc;transition:opacity .4s;z-index:20}
 body.idle #hud{opacity:0;pointer-events:none}
 #next{flex:1;min-width:0;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pre{flex:none;font-size:13px;opacity:.7;white-space:nowrap;font-variant-numeric:tabular-nums}
 .hbtn{min-height:44px;min-width:44px;padding:0 12px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:#eceef4}
 .hbtn:hover{background:rgba(255,255,255,.16)}
 #badge{position:fixed;top:14px;left:50%;transform:translateX(-50%);padding:6px 12px;border-radius:999px;background:#8b7cf6;color:#fff;font-weight:800;font-size:13px;letter-spacing:.04em;display:none;z-index:21}
@@ -154,6 +155,7 @@ input[type=range]{width:100%}
 <div id="badge" role="status"></div>
 <div id="hud">
   <div id="next"></div>
+  <div id="pre" title="Voorgeladen fragmenten"></div>
   <button class="hbtn" id="btnTestNext" type="button">Test volgende</button>
   <button class="hbtn" id="btnSettings" type="button" aria-label="Instellingen"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
   <button class="hbtn" id="btnFull" type="button" aria-label="Volledig scherm"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
@@ -177,11 +179,11 @@ input[type=range]{width:100%}
 /* Vast per app. APP_VERSION gaat bij elke oplevering omhoog, samen met sw.js. */
 const APP_ID = 'klokslag';
 const APP_NAME = 'Klokslag';
-const APP_VERSION = '0.2.0';
+const APP_VERSION = '0.3.0';
 const BASE = '/Klokslag/';
 const LS_KEY = APP_ID + '.data';
 const DIAG_KEY = APP_ID + '.diag';
-const DATA_VERSION = 1;
+const DATA_VERSION = 2;
 
 /* Hulpjes */
 const $ = sel => document.querySelector(sel);
@@ -231,13 +233,18 @@ const safe = fn => { try { return fn(); } catch (e) { diag('Speler: ' + e.messag
 function defaults() {
   return {
     dataVersion: DATA_VERSION, createdAt: Date.now(), updatedAt: 0,
-    settings: { theme: 'system', volume: 80, startLeadMs: 150, preloadSec: 120, videoZoom: 1.15, handsOnVideo: true },
+    settings: { theme: 'system', volume: 80, startLeadMs: 150, preloadSec: 120, videoZoom: 1.15, handsOnVideo: true, preloadSlots: 3, preloadAll: true },
     choices: {}, songs: {}, moments: {}
   };
 }
 function migrate(d) {
   // Een stap per nieuwe datavorm, nieuwe velden met een standaardwaarde.
   d.dataVersion = Math.max(d.dataVersion || 1, 1);
+  if (d.dataVersion < 2) {   // 0.3.0: voorladen van de komende tijden
+    if (typeof d.settings.preloadSlots !== 'number') d.settings.preloadSlots = 3;
+    if (typeof d.settings.preloadAll !== 'boolean') d.settings.preloadAll = true;
+    d.dataVersion = 2;
+  }
   return d;
 }
 function normalize(raw) {
@@ -523,7 +530,7 @@ function onYTReady() {
 function makePlayer(i) {
   const slotEl = h('div', { class: 'pslot', id: 'pslot' + i }, h('div', { id: 'yt' + i }));
   $('#vidpool').append(slotEl);
-  const p = { i, el: slotEl, ready: false, ev: null, yt: null, tv: 0, tp: 0, rampT: null, onErr: null };
+  const p = { i, el: slotEl, ready: false, ev: null, yt: null, tv: 0, tp: 0, rampT: null, onErr: null, key: null, cs: 'idle', vi: 0, vid: null, clip: 0, loadAt: 0, played: false };
   p.yt = new YT.Player('yt' + i, {
     width: '100%', height: '100%',
     playerVars: Object.assign({ origin: location.origin }, PV),
@@ -561,6 +568,8 @@ function release(p) {
   safe(() => { p.yt.pauseVideo(); p.yt.mute(); });
   p.el.classList.remove('on');
   p.ev = null;
+  if (p.played) { p.played = false; p.key = null; p.cs = 'idle'; }   // afgespeeld: opnieuw laden als hij weer nodig is
+  else if (p.cs === 'ready') safe(() => p.yt.seekTo(p.clip, true));
 }
 /* Speelt de echte video, niet een advertentie: die zijn kort en lopen niet op onze plek. */
 function isContent(p, from) {
@@ -568,7 +577,84 @@ function isContent(p, from) {
   return pstate(p) === 1 && pdur(p) >= 60 && t >= from + 0.25 && t <= from + 20;
 }
 
-/* ---------- Planner: voorladen, starten op de seconde, bijstellen en afronden ---------- */
+/* ---------- Voorladen: de komende tijden staan altijd klaar, met alle opties ---------- */
+const MAX_PLAYERS = 20;
+const MAX_LOADING = 2;
+const FAILED = new Map();
+let WANT = [];
+const clipOf = key => { const e = eff(key); return Math.max(0, e.at - e.pre); };
+function loadKey(p, key, vi) {
+  const e = eff(key);
+  p.key = key; p.vi = vi; p.vid = e.videos[vi]; p.clip = clipOf(key);
+  p.cs = 'loading'; p.loadAt = Date.now(); p.played = false;
+  safe(() => { p.yt.mute(); p.yt.loadVideoById({ videoId: p.vid, startSeconds: Math.max(0, p.clip - 0.3) }); });
+  diag('Laden: ' + songName(e.song) + ' (' + p.vid + ')');
+}
+/* De komende tijden met hun nummers: eerst het gekozen nummer per tijd, daarna de andere opties op bekendheid. */
+function upcoming(now, n) {
+  const list = [];
+  for (const slot of slots().keys()) {
+    if (!chosen(slot)) continue;
+    let T = slotAt(slot, now);
+    if (T <= now) { const d = new Date(T); d.setDate(d.getDate() + 1); T = d.getTime(); }
+    list.push({ slot, T });
+  }
+  return list.sort((a, b) => a.T - b.T).slice(0, n);
+}
+function computeWant(now) {
+  const st = DB.settings, up = upcoming(now, st.preloadSlots), out = [];
+  const add = k => { if (k && !out.includes(k) && !(FAILED.get(k) > Date.now() - 600000)) out.push(k); };
+  for (const u of up) add(chosen(u.slot));
+  if (st.preloadAll) for (const u of up) for (const k of slots().get(u.slot) || []) add(k);
+  return out.slice(0, MAX_PLAYERS);
+}
+function freePlayer(wantSet) {
+  const ok = q => q.ready && !q.ev;
+  let p = POOL.find(q => ok(q) && (!q.key || q.cs === 'idle'))
+    || POOL.find(q => ok(q) && (q.cs === 'failed' || !wantSet.has(q.key)));
+  if (!p && POOL.length < MAX_PLAYERS && POOL.every(q => q.ready)) POOL.push(makePlayer(POOL.length));   // een tegelijk erbij
+  return p || null;
+}
+function updateLoad(p) {
+  if (p.cs !== 'loading') return;
+  if (p.ev && p.ev.state !== 'loading') return;
+  if (p.ev && !p.ev.test && nowMs() >= p.ev.show - DB.settings.startLeadMs) return;   // de planner start hem zelf
+  if (isContent(p, Math.max(0, p.clip - 0.3))) {
+    safe(() => { p.yt.pauseVideo(); p.yt.seekTo(p.clip, true); });
+    p.cs = 'ready';
+    diag('Klaar: ' + songName(MOMENTS.get(p.key).song) + ' (' + fmtN((Date.now() - p.loadAt) / 1000, 1) + ' s)');
+  } else if (Date.now() - p.loadAt > 45000) {
+    p.cs = 'failed'; FAILED.set(p.key, Date.now());
+    diag('Laden duurde te lang: ' + songName(MOMENTS.get(p.key).song));
+    if (p.ev) failEv(p.ev, 'laden duurde te lang');
+  }
+}
+function preloadTick() {
+  if (!YT_READY) return;
+  for (const p of POOL) {
+    // afgesteld of andere video gekozen: opnieuw laden
+    if (p.key && !p.ev && (p.cs === 'ready' || p.cs === 'loading')) {
+      const e = eff(p.key);
+      if (Math.abs(p.clip - clipOf(p.key)) > 0.05 || !e.videos.includes(p.vid)) { p.key = null; p.cs = 'idle'; safe(() => p.yt.pauseVideo()); }
+    }
+    updateLoad(p);
+  }
+  if (TEST) return;   // tijdens een test staat de klok even verzet, de voorraad blijft voor de echte tijd
+  WANT = computeWant(nowMs());
+  const wantSet = new Set(WANT);
+  let loading = POOL.filter(q => q.cs === 'loading' && !q.ev).length;
+  for (const key of WANT) {
+    if (POOL.some(q => q.key === key && (q.cs === 'ready' || q.cs === 'loading'))) continue;
+    if (loading >= MAX_LOADING) break;
+    const p = freePlayer(wantSet);
+    if (!p) break;
+    loadKey(p, key, 0);
+    loading++;
+  }
+}
+const cacheState = key => { const p = POOL.find(q => q.key === key && (q.cs === 'ready' || q.cs === 'loading')); return p ? p.cs : null; };
+
+/* ---------- Planner: starten op de seconde, bijstellen en afronden ---------- */
 const EVENTS = new Map();
 let TEST = null;
 let TEST_PREV = 0;
@@ -598,32 +684,35 @@ function schedulerTick() {
     }
   }
   for (const ev of EVENTS.values()) drive(ev, nowMs());
+  preloadTick();
   for (const [id, ev] of EVENTS) if ((ev.state === 'done' || ev.state === 'failed') && Date.now() - ev.doneAt > 90000) EVENTS.delete(id);
-}
-function loadInto(ev) {
-  const p = ev.p, vid = ev.videos[ev.vi];
-  ev.state = 'loading'; ev.loadAt = Date.now();
-  safe(() => { p.yt.mute(); p.yt.loadVideoById({ videoId: vid, startSeconds: Math.max(0, ev.clipStart - 0.3) }); });
-  diag('Laden ' + ev.slot + ': ' + songName(MOMENTS.get(ev.key).song) + ' (' + vid + ')');
 }
 function drive(ev, now) {
   switch (ev.state) {
     case 'new': {
       if (!YT_READY) return;
-      const p = POOL.find(q => q.ready && !q.ev);
-      if (!p) return;
-      ev.p = p; p.ev = ev;
-      loadInto(ev);
+      let p = POOL.find(q => q.key === ev.key && !q.ev && (q.cs === 'ready' || q.cs === 'loading'));
+      if (!p) {
+        p = freePlayer(new Set(WANT));
+        if (!p) return;
+        loadKey(p, ev.key, 0);
+      }
+      ev.p = p; p.ev = ev; ev.vi = p.vi; ev.loadAt = p.loadAt;
+      ev.state = 'loading';
+      if (p.cs === 'ready') diag('Uit voorraad: ' + ev.slot + ' ' + songName(MOMENTS.get(ev.key).song));
+      drive(ev, now);
       return;
     }
     case 'loading': {
       const p = ev.p;
-      const content = isContent(p, Math.max(0, ev.clipStart - 0.3));
-      if (ev.test && !ev.armed) {
-        if (content) { makeReady(ev); armTest(ev); }
-        else if (Date.now() - ev.loadAt > 45000) failEv(ev, 'laden duurde te lang');
+      if (p.cs === 'ready') {
+        ev.state = 'ready';
+        if (ev.test && !ev.armed) armTest(ev);
+        drive(ev, nowMs());
         return;
       }
+      if (ev.test) return;   // updateLoad maakt hem klaar of geeft op
+      const content = isContent(p, Math.max(0, ev.clipStart - 0.3));
       if (now >= ev.show - DB.settings.startLeadMs) {
         if (content) {   // te laat klaar: spring naar waar het fragment nu moet zijn
           const want = ev.clipStart + (now - ev.show) / 1000;
@@ -633,7 +722,6 @@ function drive(ev, now) {
         } else if (now >= ev.T - 300) failEv(ev, 'niet op tijd geladen');
         return;
       }
-      if (content) makeReady(ev);
       return;
     }
     case 'ready': {
@@ -657,15 +745,11 @@ function drive(ev, now) {
     }
   }
 }
-function makeReady(ev) {
-  safe(() => { ev.p.yt.pauseVideo(); ev.p.yt.seekTo(ev.clipStart, true); });
-  ev.state = 'ready';
-  diag('Klaar ' + ev.slot + ' (' + fmtN((Date.now() - ev.loadAt) / 1000, 1) + ' s geladen)');
-}
 function startPlaying(ev) {
   if (ev.state !== 'ready' && ev.state !== 'loading') return;
   const p = ev.p;
   ev.timer = null;
+  p.played = true; p.cs = 'playing';
   showPlayer(p);
   safe(() => { p.yt.setVolume(0); if (UNLOCKED) p.yt.unMute(); p.yt.playVideo(); });
   ramp(p, 0, DB.settings.volume, 700);
@@ -706,10 +790,13 @@ function failEv(ev, why) {
 function onPlayerError(p, code) {
   diag('YouTube-fout ' + code + ' op speler ' + p.i);
   if (p.onErr) { p.onErr(code); return; }
+  if (!p.key) return;
   const ev = p.ev;
-  if (!ev || !ev.videos) return;
-  if ((ev.state === 'loading' || ev.state === 'new') && ev.vi + 1 < ev.videos.length) { ev.vi++; loadInto(ev); return; }
-  failEv(ev, 'video niet afspeelbaar (' + code + ')');
+  if (ev && ev.state !== 'loading') { failEv(ev, 'video niet afspeelbaar (' + code + ')'); return; }
+  const vids = eff(p.key).videos;
+  if (p.vi + 1 < vids.length) { loadKey(p, p.key, p.vi + 1); if (ev) { ev.vi = p.vi; ev.loadAt = p.loadAt; } return; }
+  p.cs = 'failed'; FAILED.set(p.key, Date.now());
+  if (ev) failEv(ev, 'video niet afspeelbaar (' + code + ')');
 }
 /* Alles stoppen, ook wat speelt. Nodig als de klok verspringt. */
 function hardReset() {
@@ -765,6 +852,7 @@ async function runVideoCheck(onProgress) {
   const p = POOL.find(q => q.ready && !q.ev);
   if (!p) { toast('Even wachten, er speelt een fragment'); return; }
   p.ev = { id: 'check', state: 'check' };
+  p.key = null; p.cs = 'idle';
   CHECK = { done: 0, ok: 0, diff: 0, bad: 0, total: SONGS.length, stop: false };
   diag('Video-controle gestart');
   for (const s of SONGS) {
@@ -783,7 +871,7 @@ async function runVideoCheck(onProgress) {
     if (onProgress) onProgress(CHECK);
   }
   const c = CHECK;
-  p.ev = null; release(p);
+  p.ev = null; release(p); p.key = null; p.cs = 'idle';
   CHECK = null; save(); invalidate(); resetPlan();
   diag('Video-controle klaar: ' + c.ok + ' goed, ' + c.diff + ' andere lengte, ' + c.bad + ' niet afspeelbaar');
   toast('Klaar: ' + c.ok + ' goed, ' + c.diff + ' andere lengte, ' + c.bad + ' niet afspeelbaar');
@@ -838,9 +926,14 @@ function updateHud() {
   const playing = [...EVENTS.values()].find(ev => ev.state === 'playing' || ev.state === 'ending');
   let txt = '';
   if (playing) txt = 'Nu: ' + songName(MOMENTS.get(playing.key).song);
-  else if (n) txt = 'Volgende: ' + n.slot + '  ' + songName(MOMENTS.get(n.key).song);
+  else if (n) {
+    const cs = cacheState(n.key);
+    txt = 'Volgende: ' + n.slot + '  ' + songName(MOMENTS.get(n.key).song) + (cs === 'ready' ? ' (klaar)' : cs === 'loading' ? ' (laden)' : '');
+  }
   else txt = 'Geen nummers gepland';
   $('#next').textContent = txt;
+  const ready = WANT.filter(k => cacheState(k) === 'ready').length;
+  $('#pre').textContent = WANT.length ? ready + '/' + WANT.length + ' klaar' : '';
   if (CLOCK_SET && !TEST) badge('Klok verzet, echt is het ' + fmtTime(Date.now()));
 }
 
@@ -920,6 +1013,9 @@ function paneGeneral() {
   const zoomTxt = h('span', { class: 'dim' }, fmtN(st.videoZoom, 2) + 'x');
   const zoom = d => { st.videoZoom = Math.round(Math.max(1, Math.min(2, st.videoZoom + d)) * 100) / 100; zoomTxt.textContent = fmtN(st.videoZoom, 2) + 'x'; applyTheme(); saveSoon(); };
   const hands = h('button', { class: 'btn sm', type: 'button', onclick: () => { st.handsOnVideo = !st.handsOnVideo; hands.textContent = st.handsOnVideo ? 'Tonen' : 'Verbergen'; save(); } }, st.handsOnVideo ? 'Tonen' : 'Verbergen');
+  const preTxt = h('span', { class: 'dim' }, String(st.preloadSlots));
+  const preSlots = d => { st.preloadSlots = Math.max(1, Math.min(5, st.preloadSlots + d)); preTxt.textContent = String(st.preloadSlots); save(); };
+  const preAll = h('button', { class: 'btn sm', type: 'button', onclick: () => { st.preloadAll = !st.preloadAll; preAll.textContent = st.preloadAll ? 'Aan' : 'Uit'; save(); } }, st.preloadAll ? 'Aan' : 'Uit');
   const timeIn = h('input', { type: 'time', step: 1, 'aria-label': 'Tijd' });
   timeIn.value = fmtTimeS(nowMs());
   const prog = h('small', {}, (() => { const n = Object.values(DB.songs).filter(x => x.checked).length; return n ? n + ' van ' + SONGS.length + ' gecontroleerd' : 'Speelt elke video kort af zonder geluid, duurt een paar minuten'; })());
@@ -951,6 +1047,10 @@ function paneGeneral() {
       } }, 'Zet'),
       h('button', { class: 'btn sm', type: 'button', onclick: () => { hardReset(); OFFSET = 0; CLOCK_SET = false; lastSec = -1; badge(''); toast('Echte tijd'); } }, 'Echte tijd'))),
     row('Wijzers tijdens een clip', null, hands),
+    row('Voorladen', 'Hoeveel komende tijden altijd klaarstaan', h('div', { class: 'row2' },
+      h('button', { class: 'btn sm', type: 'button', onclick: () => preSlots(-1) }, '-'), preTxt,
+      h('button', { class: 'btn sm', type: 'button', onclick: () => preSlots(1) }, '+'))),
+    row('Alle opties voorladen', 'Ook de andere nummers op die tijden', preAll),
     row('Start iets eerder', 'Vangt de vertraging van YouTube op', h('div', { class: 'row2' }, h('button', { class: 'btn sm', type: 'button', onclick: () => lead(-50) }, '-50'), leadTxt, h('button', { class: 'btn sm', type: 'button', onclick: () => lead(50) }, '+50'))),
     row('Video inzoomen', 'Verbergt randen van YouTube', h('div', { class: 'row2' }, h('button', { class: 'btn sm', type: 'button', onclick: () => zoom(-0.05) }, '-'), zoomTxt, h('button', { class: 'btn sm', type: 'button', onclick: () => zoom(0.05) }, '+'))),
     row('Kopieer voor Claude', 'Je keuzes en afstellingen, om in de app te zetten', h('button', { class: 'btn sm', type: 'button', onclick: copyForClaude }, 'Kopiëren')),
@@ -1175,7 +1275,7 @@ function setupServiceWorker() {
 }
 
 /* Voor de tests */
-window.__klok = { EVENTS, POOL, get OFFSET() { return OFFSET; }, eff, slots, chosen, runTest, openTune, openSettings, nextSlot, status, get DB() { return DB; } };
+window.__klok = { EVENTS, POOL, get WANT() { return WANT; }, cacheState, get OFFSET() { return OFFSET; }, eff, slots, chosen, runTest, openTune, openSettings, nextSlot, status, get DB() { return DB; } };
 init();
 </script>
 </body>
