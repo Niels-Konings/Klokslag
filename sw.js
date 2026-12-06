@@ -1,6 +1,6 @@
 /* Service worker. APP_ID en APP_VERSION moeten gelijk zijn aan die in index.html. */
 const APP_ID = 'klokslag';
-const APP_VERSION = '0.9.0';
+const APP_VERSION = '0.9.1';
 const CACHE = APP_ID + '-' + APP_VERSION;
 const ASSETS = [
   './',

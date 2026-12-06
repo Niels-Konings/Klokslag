@@ -273,7 +273,7 @@ input:disabled,select:disabled{opacity:.45}
 /* Vast per app. APP_VERSION gaat bij elke oplevering omhoog, samen met sw.js. */
 const APP_ID = 'klokslag';
 const APP_NAME = 'Klokslag';
-const APP_VERSION = '0.9.0';
+const APP_VERSION = '0.9.1';
 const BASE = '/Klokslag/';
 /* Tv-weergave: dezelfde app, maar dan als klok op de Chromecast. De telefoon zet hem daar neer via DashCast,
    een openbare Cast-app die een website toont, of via een eigen Cast-app als die is ingesteld. */
@@ -851,7 +851,11 @@ function applyVid(ev, vid) {
   ev.cue = Math.max(0, clipStart - PRE_ROLL);         // hier staat de video klaar
   ev.pr = ev.show - (clipStart - ev.cue) * 1000;      // hier begint het stille voorspelen
 }
+let LAST_TICK = 0;
 function schedulerTick() {
+  const real = Date.now();
+  if (TV && LAST_TICK && real - LAST_TICK > 5000) diag('Planner stond ' + fmtN((real - LAST_TICK) / 1000) + ' s stil' + (document.hidden ? ', pagina verborgen' : ''));
+  LAST_TICK = real;
   const now = nowMs();
   if (!TEST && !(DB.settings.tvMode && !TV)) {
     const lead = DB.settings.preloadSec * 1000;
@@ -1581,6 +1585,8 @@ const tvUrl = () => location.origin + BASE + '?tv=1&v=' + APP_VERSION + '#d=' + 
 let RCV = null, TV_NS = DASH_NS;
 function applyTvPayload(p, from) {
   if (!p || typeof p !== 'object') return false;
+  const sig = () => JSON.stringify([DB.choices, DB.moments, DB.songs, TV_SETTINGS.map(k => DB.settings[k]), DB.tvTz]);
+  const before = sig();
   if (p.choices && typeof p.choices === 'object') DB.choices = p.choices;
   if (p.moments && typeof p.moments === 'object') DB.moments = p.moments;
   if (p.songs && typeof p.songs === 'object') {
@@ -1589,6 +1595,7 @@ function applyTvPayload(p, from) {
   }
   if (p.settings && typeof p.settings === 'object') for (const k of TV_SETTINGS) if (p.settings[k] !== undefined) DB.settings[k] = p.settings[k];
   if (p.tz) DB.tvTz = String(p.tz);
+  if (sig() === before) { diag('Gegevens van de telefoon (' + from + '): niets veranderd'); return true; }   // wat klaarstaat blijft klaarstaan
   save(); invalidate(); resetPlan(); applyTheme(); updateTz();
   diag('Gegevens van de telefoon (' + from + '): ' + Object.keys(DB.choices).length + ' keuzes, ' + Object.keys(DB.moments).length + ' afgesteld');
   updateHud(); poke();
@@ -1612,6 +1619,9 @@ function updateTz() {
 }
 function initTv() {
   document.documentElement.classList.add('tv');
+  document.addEventListener('visibilitychange', () => diag('Pagina ' + (document.hidden ? 'verborgen' : 'weer zichtbaar')));
+  document.addEventListener('freeze', () => diag('Pagina bevroren door de Chromecast'));
+  document.addEventListener('resume', () => diag('Pagina hervat'));
   if (IS_CAST) { UNLOCKED = true; $('#start').classList.add('gone'); }   // een Cast-apparaat mag zelf geluid maken
   const m = location.hash.match(/[#&]d=([^&]+)/);
   if (m) { try { applyTvPayload(JSON.parse(b64d(m[1])), 'link'); } catch (e) { diag('Gegevens in de link zijn onleesbaar: ' + e.message); } }
@@ -1655,9 +1665,18 @@ function initReceiver() {
     const mp = document.createElement('cast-media-player');
     mp.style.display = 'none';
     document.body.append(mp);
+    const E = fw.system.EventType;
     for (const ns of [DASH_NS, OWN_NS]) ctx.addCustomMessageListener(ns, e => onTvMessage(e.data, e.senderId, ns));
-    ctx.addEventListener(fw.system.EventType.SENDER_CONNECTED, e => setTimeout(() => sendTvStatus(e.senderId), 400));
-    ctx.addEventListener(fw.system.EventType.READY, () => { safe(() => ctx.setApplicationState('Klokslag')); keepAlive(); });
+    ctx.addEventListener(E.SENDER_CONNECTED, e => { diag('Telefoon verbonden'); setTimeout(() => sendTvStatus(e.senderId), 400); });
+    ctx.addEventListener(E.SENDER_DISCONNECTED, e => diag('Telefoon losgekoppeld (' + ((e && e.reason) || 'onbekend') + '), de klok loopt door'));
+    ctx.addEventListener(E.READY, () => { safe(() => ctx.setApplicationState('Klokslag')); keepAlive(); });
+    if (E.SHUTDOWN) ctx.addEventListener(E.SHUTDOWN, () => diag('De Chromecast sluit Klokslag af'));
+    if (E.VISIBILITY_CHANGED) ctx.addEventListener(E.VISIBILITY_CHANGED, e => diag('Tv-beeld ' + (e && e.isVisible === false ? 'niet zichtbaar' : 'zichtbaar')));
+    if (E.STANDBY_CHANGED) ctx.addEventListener(E.STANDBY_CHANGED, e => diag('Tv ' + (e && e.isStandby ? 'in stand-by' : 'uit stand-by')));
+    // Sluit de laatste telefoon de verbinding (app dicht, scherm uit), dan stopt de Cast-ontvanger zichzelf.
+    // Met een eigen afhandeling gebeurt dat niet en blijft de klok gewoon spelen.
+    if (typeof ctx.setLastSenderDisconnectedHandler === 'function') ctx.setLastSenderDisconnectedHandler(() => diag('Laatste telefoon weg, Klokslag blijft op de tv'));
+    else diag('Let op: deze Chromecast kent setLastSenderDisconnectedHandler niet');
     const opts = new fw.CastReceiverOptions();
     opts.disableIdleTimeout = true;
     opts.statusText = 'Klokslag';
@@ -1721,7 +1740,7 @@ function tvStatus() {
     klokslag: 'status', version: APP_VERSION, time: fmtTime(now), yt: YT_READY,
     next: n ? Object.assign({ slot: n.slot, ready: cacheState(n.key) === 'ready' }, info(n.key)) : null,
     playing: pl ? Object.assign({ slot: pl.slot }, info(pl.key)) : null,
-    diag: DIAG.slice(-15)
+    diag: DIAG.slice(-40)
   };
 }
 function sendTvStatus(senderId) {
@@ -1773,10 +1792,8 @@ function castEnded() {
   if (!CAST.session) return;
   CAST.session = null; CAST.ready = false;
   diag('Verbinding met de tv verbroken');
-  if (DB.settings.tvMode) {   // niet zelf gestopt, maar de tv is weg (uit of een andere app): dan speelt de telefoon weer
-    DB.settings.tvMode = false; save();
-    toast('De tv is niet meer verbonden. De klok speelt weer op je telefoon.');
-  }
+  // De tv speelt zelf door, ook zonder telefoon. Daarom blijft de telefoon stil tot je zelf Weer op de telefoon spelen kiest.
+  if (DB.settings.tvMode) toast('Je telefoon is niet meer verbonden met de tv. Tik op de tv-knop om weer te verbinden.');
   drawCast(); updateHud();
 }
 function onCastMessage(ns, raw) {
@@ -1871,6 +1888,20 @@ function openCastAppSheet() {
     } }, 'Opslaan')]);
 }
 
+/* Terug in de app terwijl de klok op de tv staat: de pagina opnieuw laden, dan verbindt de Cast-knop vanzelf
+   weer met de tv die nog draait. Hooguit eens per 2 minuten, voor als de tv echt uit staat. */
+let HIDDEN_AT = 0;
+function maybeRejoin(hiddenMs) {
+  if (TV || !DB.settings.tvMode || !CAST.api || CAST.session || LAYERS.length || hiddenMs < 20000) return false;
+  let last = 0;
+  try { last = Number(sessionStorage.getItem(APP_ID + '.rejoin')) || 0; } catch (e) { /* geen opslag */ }
+  if (Date.now() - last < 120000) return false;
+  try { sessionStorage.setItem(APP_ID + '.rejoin', String(Date.now())); } catch (e) { /* geen opslag */ }
+  diag('Terug in de app, opnieuw verbinden met de tv');
+  location.reload();
+  return true;
+}
+
 /* ---------- Bediening ---------- */
 let WAKE = null;
 async function wake() {
@@ -1933,8 +1964,12 @@ function init() {
   });
   history.replaceState({ laag: 0 }, '');
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden' && saveTimer) save();
-    if (document.visibilityState === 'visible' && UNLOCKED) wake();
+    if (document.visibilityState === 'hidden') { HIDDEN_AT = Date.now(); if (saveTimer) save(); }
+    if (document.visibilityState === 'visible') {
+      if (UNLOCKED) wake();
+      const away = HIDDEN_AT ? Date.now() - HIDDEN_AT : 0;
+      if (away) setTimeout(() => maybeRejoin(away), 2500);   // eerst de Cast-knop even de kans geven zelf terug te verbinden
+    }
   });
   setInterval(schedulerTick, 200);
   setInterval(updateHud, 1000);
@@ -1970,7 +2005,7 @@ function setupServiceWorker() {
 }
 
 /* Voor de tests */
-window.__klok = { TV, CAST, tvPayload, tvUrl, b64d, timing, nextOcc, stopTest, get QUIET() { return QUIET; }, EVENTS, POOL, get WANT() { return WANT; }, cacheState, get OFFSET() { return OFFSET; }, eff, slots, chosen, runTest, openTune, openSettings, nextSlot, status, get DB() { return DB; } };
+window.__klok = { TV, CAST, maybeRejoin, applyTvPayload, tvPayload, tvUrl, b64d, timing, nextOcc, stopTest, get QUIET() { return QUIET; }, EVENTS, POOL, get WANT() { return WANT; }, cacheState, get OFFSET() { return OFFSET; }, eff, slots, chosen, runTest, openTune, openSettings, nextSlot, status, get DB() { return DB; } };
 init();
 </script>
 </body>
